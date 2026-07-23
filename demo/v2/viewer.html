@@ -403,7 +403,6 @@
     </div>
   </div>
 
-
   <script>
   /* ---- MAT Planner static-demo API shim ----
      Replaces the live Viewer V2 FastAPI with captured payloads + client-side pose math.
@@ -699,6 +698,14 @@
     const perfTxtEl = document.getElementById("perfTxt");
     const modeQ = String(qs.get("mode") || "preview").trim().toLowerCase();
     const embeddedQ = String(qs.get("embedded") || "0").trim().toLowerCase();
+    const showContraQ = String(
+      qs.get("show_contralateral") || qs.get("show_contralateral_meniscus") || ""
+    ).trim().toLowerCase();
+    const showContraFromQuery = (showContraQ === "1" || showContraQ === "true" || showContraQ === "yes" || showContraQ === "on")
+      ? true
+      : ((showContraQ === "0" || showContraQ === "false" || showContraQ === "no" || showContraQ === "off")
+        ? false
+        : null);
     const forceEmbeddedByMode = modeQ === "eval" || modeQ === "mod" || modeQ === "fix";
     const embeddedMode =
       forceEmbeddedByMode ||
@@ -714,6 +721,12 @@
     apiBaseEl.value = qs.get("api") || "http://127.0.0.1:7861";
     const ridQ = qs.get("run_id") || qs.get("runId");
     if (ridQ) runIdEl.value = ridQ;
+    const compQRaw = String(qs.get("compartment") || qs.get("comp") || "").trim().toLowerCase();
+    if (compQRaw.startsWith("lat")) {
+      compartmentEl.value = "lateral";
+    } else if (compQRaw.startsWith("med")) {
+      compartmentEl.value = "medial";
+    }
     const viewerMode = String(qs.get("mode") || "preview").toLowerCase();
     const poseSectionEl = document.getElementById("poseSection");
     const fixSectionEl = document.getElementById("fixSection");
@@ -741,8 +754,13 @@
       supersededCount: 0,
       pendingBridgePose: null,
       lastBridgePoseKey: "",
+      pendingFixStartOverrides: null,
+      lastFixStartOverridesKey: "",
       dragTarget: null,
       dragActive: false,
+      dragMode: "snap",
+      dragPlane: null,
+      lastFreeDragTs: 0,
       lastSnapTs: 0,
       snapToken: 0,
       snapBusy: false,
@@ -759,8 +777,18 @@
         posterior: 7.0,
       },
       fixationTechnique: "Soft tissue",
+      anteriorFixationMode: "Transtibial tunnel",
+      anteriorAnchorImplantType: "Interference screw",
+      anteriorAnchorSocketDepthMm: 22.0,
+      anteriorAnchorSocketDiameterMm: 4.75,
+      showFemurBoneMask: true,
+      showTibiaBoneMask: true,
+      showContralateralMeniscus: showContraFromQuery === null ? false : !!showContraFromQuery,
       bridgeDepthMm: 7.0,
       bridgeLengthAdjustMm: 0.0,
+      bridgePosteriorLengthAdjustMm: 0.0,
+      bridgeAngleDeg: 0.0,
+      bridgeSiShiftMm: 0.0,
       lastOpeningVisualKey: "",
       lastTunnelVisualKey: "",
       lastBridgeCutKey: "",
@@ -807,6 +835,8 @@
     let tunnelPreviewRoot = null;
     /** @type {THREE.Group | null} */
     let bridgeSlotRoot = null;
+    /** @type {THREE.Group | null} */
+    let anchorSocketRoot = null;
     /** @type {THREE.Object3D | null} */
     let hoveredMarker = null;
     /** @type {THREE.Object3D[]} */
@@ -843,6 +873,82 @@
     function refreshFixationText() {
       fxStartsTxtEl.textContent =
         `A: ${fmtXYZ(state.fixationStarts.anterior)} | P: ${fmtXYZ(state.fixationStarts.posterior)}`;
+    }
+
+    function asFiniteVec3OrNull(raw) {
+      if (!Array.isArray(raw) || raw.length !== 3) return null;
+      const x = Number(raw[0]);
+      const y = Number(raw[1]);
+      const z = Number(raw[2]);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return null;
+      return [x, y, z];
+    }
+
+    function currentFixStartOverridesPayload() {
+      const out = {};
+      const a = asFiniteVec3OrNull(state.fixationStarts.anterior);
+      const p = asFiniteVec3OrNull(state.fixationStarts.posterior);
+      if (a) out.anterior_start_xyz_mm = a;
+      if (p) out.posterior_start_xyz_mm = p;
+      return out;
+    }
+
+    function emitFixStartOverridesToParent(opts = {}) {
+      const payload = currentFixStartOverridesPayload();
+      const key = JSON.stringify(payload);
+      if (!opts.force && key === state.lastFixStartOverridesKey) return;
+      state.lastFixStartOverridesKey = key;
+      try {
+        if (window.parent && window.parent !== window) {
+          window.parent.postMessage({ type: "mat_v2_fix_start_overrides", payload }, "*");
+        }
+      } catch (_e) {}
+    }
+
+    function applyFixStartOverridesPayload(payload, opts = {}) {
+      if (!payload || typeof payload !== "object") return;
+      if (!state.lastBootstrap && !opts.allowPreBootstrap) {
+        state.pendingFixStartOverrides = payload;
+        return;
+      }
+      const nextA = asFiniteVec3OrNull(payload.anterior_start_xyz_mm);
+      const nextP = asFiniteVec3OrNull(payload.posterior_start_xyz_mm);
+      let changed = false;
+      let movedFlagChanged = false;
+      if (nextA) {
+        const prevA = asFiniteVec3OrNull(state.fixationStarts.anterior);
+        const sameA =
+          !!prevA &&
+          Math.abs(Number(prevA[0]) - Number(nextA[0])) <= 1e-6 &&
+          Math.abs(Number(prevA[1]) - Number(nextA[1])) <= 1e-6 &&
+          Math.abs(Number(prevA[2]) - Number(nextA[2])) <= 1e-6;
+        if (!sameA) {
+          state.fixationStarts.anterior = [Number(nextA[0]), Number(nextA[1]), Number(nextA[2])];
+          changed = true;
+        }
+        if (!state.movedStarts.anterior) movedFlagChanged = true;
+        state.movedStarts.anterior = true;
+      }
+      if (nextP) {
+        const prevP = asFiniteVec3OrNull(state.fixationStarts.posterior);
+        const sameP =
+          !!prevP &&
+          Math.abs(Number(prevP[0]) - Number(nextP[0])) <= 1e-6 &&
+          Math.abs(Number(prevP[1]) - Number(nextP[1])) <= 1e-6 &&
+          Math.abs(Number(prevP[2]) - Number(nextP[2])) <= 1e-6;
+        if (!sameP) {
+          state.fixationStarts.posterior = [Number(nextP[0]), Number(nextP[1]), Number(nextP[2])];
+          changed = true;
+        }
+        if (!state.movedStarts.posterior) movedFlagChanged = true;
+        state.movedStarts.posterior = true;
+      }
+      if (!changed && !movedFlagChanged) return;
+      refreshFixationText();
+      updateStartMarkers();
+      if (!opts.suppressParentEmit) {
+        emitFixStartOverridesToParent({ force: true });
+      }
     }
 
     function refreshPerfText() {
@@ -1311,25 +1417,36 @@
             Number(p[1]) - Number(a[1]),
             0,
           ], [0, 1, 0]);
+      const angleXDegRaw = Number(state.bridgeAngleDeg || 0.0);
+      const angleXDeg = Number.isFinite(angleXDegRaw) ? Math.max(-30.0, Math.min(30.0, angleXDegRaw)) : 0.0;
       const zTopBase = Number(laneStats && Number.isFinite(laneStats.z_top_mm) ? laneStats.z_top_mm : a[2]);
       const zCap = Number(laneStats && Number.isFinite(laneStats.z_cap_mm) ? laneStats.z_cap_mm : (zTopBase + 8.0));
       const depth = Math.max(1.0, Number(state.bridgeDepthMm || 7.0));
       const baseLength = Number(laneStats && Number.isFinite(laneStats.length_mm) ? laneStats.length_mm : 28.0);
-      const lengthAdjust = Number(state.bridgeLengthAdjustMm || 0.0);
-      const length = Math.max(10.0, Math.min(120.0, baseLength + lengthAdjust));
+      const baseHalf = Math.max(5.0, 0.5 * Math.max(10.0, Math.min(120.0, baseLength)));
+      const lengthAdjustAnterior = Number(state.bridgeLengthAdjustMm || 0.0);
+      const lengthAdjustPosterior = Number(state.bridgePosteriorLengthAdjustMm || 0.0);
+      const halfAnterior = Math.max(4.0, Math.min(80.0, baseHalf + Number(lengthAdjustAnterior)));
+      const halfPosteriorRaw = Math.max(4.0, Math.min(80.0, baseHalf + Number(lengthAdjustPosterior)));
+      // Preserve posterior tibial rim by trimming an additional 2 mm from posterior slot extent.
+      const posteriorTrimMm = 2.0;
+      const halfPosterior = Math.max(3.0, Number(halfPosteriorRaw) - Number(posteriorTrimMm));
+      const length = Math.max(8.0, Number(halfAnterior) + Number(halfPosterior));
       const lat = normalizeVec3(cross([0, 0, 1], long), [1, 0, 0]);
       const cxy = Array.isArray(laneStats && laneStats.center_xy) && laneStats.center_xy.length >= 2
         ? [Number(laneStats.center_xy[0]), Number(laneStats.center_xy[1])]
         : [0.5 * (Number(a[0]) + Number(p[0])), 0.5 * (Number(a[1]) + Number(p[1]))];
+      const centerShiftAlongLongMm = 0.5 * (Number(halfPosterior) - Number(halfAnterior));
+      const siShiftMm = Number(state.bridgeSiShiftMm || 0.0);
       const center = [
-        Number(cxy[0]),
-        Number(cxy[1]),
-        zTopBase - 0.5 * depth,
+        Number(cxy[0]) + centerShiftAlongLongMm * Number(long[0]),
+        Number(cxy[1]) + centerShiftAlongLongMm * Number(long[1]),
+        zTopBase - 0.5 * depth + Number(siShiftMm),
       ];
       const hl = 0.5 * Number(length);
       const zPair = slotTopTangencyZPair(o, zTopBase);
-      const zHiA = Number(zPair[0]);
-      const zHiP = Number(zPair[1]);
+      const zHiA = Number(zPair[0]) + Number(siShiftMm);
+      const zHiP = Number(zPair[1]) + Number(siShiftMm);
       const zLoA = zHiA - depth;
       const zLoP = zHiP - depth;
       const hwTop = 3.1;   // ~6.2 mm top width
@@ -1344,6 +1461,20 @@
         [center[0] + hl * long[0] + hwBot * lat[0], center[1] + hl * long[1] + hwBot * lat[1], zLoP],
         [center[0] - hl * long[0] + hwBot * lat[0], center[1] - hl * long[1] + hwBot * lat[1], zLoA],
       ];
+      if (Math.abs(Number(angleXDeg)) > 1e-6) {
+        const ang = (Math.PI / 180.0) * Number(angleXDeg);
+        const cAng = Math.cos(ang);
+        const sAng = Math.sin(ang);
+        for (let i = 0; i < v.length; i += 1) {
+          const q = v[i];
+          const yRel = Number(q[1]) - Number(center[1]);
+          const zRel = Number(q[2]) - Number(center[2]);
+          const yRot = yRel * cAng - zRel * sAng;
+          const zRot = yRel * sAng + zRel * cAng;
+          q[1] = Number(center[1]) + yRot;
+          q[2] = Number(center[2]) + zRot;
+        }
+      }
       const f = [
         [0, 1, 2], [0, 2, 3], // top
         [4, 6, 5], [4, 7, 6], // bottom
@@ -1392,7 +1523,12 @@
         group,
         slot_length_mm: Number(length),
         slot_depth_mm: Number(depth),
+        slot_angle_deg: Number(angleXDeg),
+        slot_si_shift_mm: Number(siShiftMm),
+        posterior_trim_mm: Number(posteriorTrimMm),
         cut_center_xyz_mm: [Number(center[0]), Number(center[1]), Number(0.5 * (zHiA + zHiP))],
+        cut_pivot_xyz_mm: [Number(center[0]), Number(center[1]), Number(center[2])],
+        cut_angle_x_deg: Number(angleXDeg),
         cut_long_xy: [Number(long[0]), Number(long[1])],
         cut_lat_xy: [Number(lat[0]), Number(lat[1])],
         cut_half_length_mm: Number(hl),
@@ -1420,6 +1556,112 @@
       applyTibiaBridgeCutout(built);
     }
 
+    function buildTranslucentCylinder(p0, p1, radius, colorHex, opacity, renderOrder) {
+      const a = new THREE.Vector3(Number(p0[0]), Number(p0[1]), Number(p0[2]));
+      const b = new THREE.Vector3(Number(p1[0]), Number(p1[1]), Number(p1[2]));
+      const dir = new THREE.Vector3().subVectors(b, a);
+      const len = dir.length();
+      if (!isFinite(len) || len <= 1e-6) return null;
+      const rr = Math.max(0.45, Number(radius || 0.5));
+      const geom = new THREE.CylinderGeometry(rr, rr, len, 28, 1, false);
+      const mat = new THREE.MeshStandardMaterial({
+        color: colorHex,
+        emissive: colorHex,
+        emissiveIntensity: 0.12,
+        metalness: 0.04,
+        roughness: 0.42,
+        transparent: true,
+        opacity: Math.max(0.12, Math.min(0.96, Number(opacity || 0.45))),
+        depthWrite: false,
+        depthTest: true,
+      });
+      const mesh = new THREE.Mesh(geom, mat);
+      mesh.renderOrder = Number(renderOrder || 1120);
+      const grp = new THREE.Group();
+      grp.add(mesh);
+      const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5);
+      grp.position.copy(mid);
+      const up = new THREE.Vector3(0, 1, 0);
+      const dirN = dir.clone().normalize();
+      grp.quaternion.setFromUnitVectors(up, dirN);
+      return grp;
+    }
+
+    function anteriorAnchorGeometry(openings) {
+      const o = openings || computeTunnelOpenings();
+      if (!o || !Array.isArray(o.anterior) || o.anterior.length !== 3) return null;
+      const antOpening = [Number(o.anterior[0]), Number(o.anterior[1]), Number(o.anterior[2])];
+      let dirOut = null;
+      const antStart = state.fixationStarts && Array.isArray(state.fixationStarts.anterior)
+        ? state.fixationStarts.anterior
+        : null;
+      if (Array.isArray(antStart) && antStart.length === 3) {
+        const vv = [
+          Number(antStart[0]) - antOpening[0],
+          Number(antStart[1]) - antOpening[1],
+          Number(antStart[2]) - antOpening[2],
+        ];
+        const vn = Math.hypot(vv[0], vv[1], vv[2]);
+        if (isFinite(vn) && vn > 1e-6) {
+          dirOut = [vv[0] / vn, vv[1] / vn, vv[2] / vn];
+        }
+      }
+      if (!dirOut) {
+        const refs = (o.refs && typeof o.refs === "object") ? o.refs : {};
+        const longXY = Array.isArray(refs.long_axis_xy) && refs.long_axis_xy.length >= 2
+          ? [Number(refs.long_axis_xy[0]), Number(refs.long_axis_xy[1]), 0]
+          : [0, 1, 0];
+        dirOut = normalizeVec3(longXY, [0, 1, 0]);
+      }
+      const spec = anteriorAnchorSocketSpec();
+      const socketDepth = Number(spec.depth_mm);
+      const rodLen = 35.0;
+      const socketEnd = [
+        antOpening[0] - Number(dirOut[0]) * socketDepth,
+        antOpening[1] - Number(dirOut[1]) * socketDepth,
+        antOpening[2] - Number(dirOut[2]) * socketDepth,
+      ];
+      const rodEnd = [
+        antOpening[0] + Number(dirOut[0]) * rodLen,
+        antOpening[1] + Number(dirOut[1]) * rodLen,
+        antOpening[2] + Number(dirOut[2]) * rodLen,
+      ];
+      return {
+        opening: antOpening,
+        socketEnd,
+        rodEnd,
+        socket_radius_mm: Number(spec.diameter_mm) / 2.0,
+      };
+    }
+
+    function updateAnteriorAnchorOverlay(openings) {
+      if (!anchorSocketRoot) return;
+      clearGroup(anchorSocketRoot);
+      if (viewerMode !== "fix") return;
+      if (String(state.fixationTechnique || "").toLowerCase().startsWith("bone bridge")) return;
+      if (!isMiniOpenAnchorAnteriorMode()) return;
+      const geom = anteriorAnchorGeometry(openings || computeTunnelOpenings());
+      if (!geom) return;
+      const socket = buildTranslucentCylinder(
+        geom.opening,
+        geom.socketEnd,
+        geom.socket_radius_mm,
+        0xf59e0b,
+        0.36,
+        1124
+      );
+      if (socket) anchorSocketRoot.add(socket);
+      const rod = buildTranslucentCylinder(
+        geom.opening,
+        geom.rodEnd,
+        1.0,
+        0xf59e0b,
+        0.60,
+        1126
+      );
+      if (rod) anchorSocketRoot.add(rod);
+    }
+
     function getTibiaBoneMesh() {
       if (!meshRoot) return null;
       return meshRoot.children.find((x) => String((x && x.name) || "") === "tibia_bone") || null;
@@ -1444,12 +1686,19 @@
         return;
       }
       const q = (v) => Math.round(Number(v) * 20.0) / 20.0;
+      const cutCenter = Array.isArray(built.cut_center_xyz_mm) ? built.cut_center_xyz_mm : [0, 0, 0];
+      const cutPivot = Array.isArray(built.cut_pivot_xyz_mm) && built.cut_pivot_xyz_mm.length >= 3
+        ? [Number(built.cut_pivot_xyz_mm[0]), Number(built.cut_pivot_xyz_mm[1]), Number(built.cut_pivot_xyz_mm[2])]
+        : [Number(cutCenter[0]), Number(cutCenter[1]), Number(cutCenter[2])];
+      const cutAngleXDeg = Number(built.cut_angle_x_deg || 0.0);
       const key = JSON.stringify({
         c: Array.isArray(built.cut_center_xyz_mm) ? built.cut_center_xyz_mm.map(q) : [],
         long: Array.isArray(built.cut_long_xy) ? built.cut_long_xy.map(q) : [],
         lat: Array.isArray(built.cut_lat_xy) ? built.cut_lat_xy.map(q) : [],
         hl: q(built.cut_half_length_mm),
         hw: q(built.cut_half_width_mm),
+        pivot: cutPivot.map(q),
+        angX: q(cutAngleXDeg),
         zEnds: Array.isArray(built.cut_top_z_endpoints_mm) ? built.cut_top_z_endpoints_mm.map(q) : [],
         z0: q(built.cut_z_top_mm),
         z1: q(built.cut_z_cap_mm),
@@ -1468,6 +1717,11 @@
       const hw = Number(built.cut_half_width_mm || 0);
       const z0 = Number(built.cut_z_top_mm || 0);
       const z1 = Number(built.cut_z_cap_mm || z0);
+      const pivot = cutPivot;
+      const ang = (Math.PI / 180.0) * Number(cutAngleXDeg);
+      const cAng = Math.cos(ang);
+      const sAng = Math.sin(ang);
+      const hasAngle = Number.isFinite(cutAngleXDeg) && Math.abs(Number(cutAngleXDeg)) > 1e-6;
       const zEnds = Array.isArray(built.cut_top_z_endpoints_mm) && built.cut_top_z_endpoints_mm.length >= 2
         ? [Number(built.cut_top_z_endpoints_mm[0]), Number(built.cut_top_z_endpoints_mm[1])]
         : null;
@@ -1482,15 +1736,26 @@
         if (!hasSlope && Number.isFinite(z1)) return Number(z1);
         return zt + 3.0;
       };
+      const toUnrotated = (x, y, z) => {
+        if (!hasAngle) return [Number(x), Number(y), Number(z)];
+        const rx = Number(x) - Number(pivot[0]);
+        const ry = Number(y) - Number(pivot[1]);
+        const rz = Number(z) - Number(pivot[2]);
+        // Inverse world->local for a prism rotated about global X.
+        const yLocal = ry * cAng + rz * sAng;
+        const zLocal = -ry * sAng + rz * cAng;
+        return [Number(pivot[0]) + rx, Number(pivot[1]) + yLocal, Number(pivot[2]) + zLocal];
+      };
       const insideCutPrism = (x, y, z) => {
-        const dx = Number(x) - Number(c[0]);
-        const dy = Number(y) - Number(c[1]);
+        const local = toUnrotated(x, y, z);
+        const dx = Number(local[0]) - Number(c[0]);
+        const dy = Number(local[1]) - Number(c[1]);
         const t = dx * Number(long[0]) + dy * Number(long[1]);
         const n = dx * Number(lat[0]) + dy * Number(lat[1]);
         if (Math.abs(t) > hl || Math.abs(n) > hw) return false;
         const zTop = zTopAtT(t);
         const zCap = zCapAtT(t);
-        return Number(z) >= zTop && Number(z) <= zCap;
+        return Number(local[2]) >= zTop && Number(local[2]) <= zCap;
       };
       const keep = [];
       for (let i = 0; i + 2 < idx.length; i += 3) {
@@ -1563,6 +1828,8 @@
       };
       const payload = {
         technique: String(state.fixationTechnique || "Soft tissue"),
+        anterior_mode: String(state.anteriorFixationMode || "Transtibial tunnel"),
+        anchor_implant_type: String(state.anteriorAnchorImplantType || "Interference screw"),
         posterior_tibial_slope_deg: Number(refs.posterior_tibial_slope_deg),
         anterior: {
           length_mm: Number(ant.length_mm),
@@ -1623,10 +1890,23 @@
       const ay = Number(payload.anterior_y_mm);
       const px = Number(payload.posterior_x_mm);
       const py = Number(payload.posterior_y_mm);
-      if (Number.isFinite(ax)) state.openingOffsetsMm.anteriorX = ax;
-      if (Number.isFinite(ay)) state.openingOffsetsMm.anteriorY = ay;
-      if (Number.isFinite(px)) state.openingOffsetsMm.posteriorX = px;
-      if (Number.isFinite(py)) state.openingOffsetsMm.posteriorY = py;
+      const next = {
+        anteriorX: Number.isFinite(ax) ? ax : Number(state.openingOffsetsMm.anteriorX || 0),
+        anteriorY: Number.isFinite(ay) ? ay : Number(state.openingOffsetsMm.anteriorY || 0),
+        posteriorX: Number.isFinite(px) ? px : Number(state.openingOffsetsMm.posteriorX || 0),
+        posteriorY: Number.isFinite(py) ? py : Number(state.openingOffsetsMm.posteriorY || 0),
+      };
+      const eps = 1e-6;
+      const unchanged =
+        Math.abs(Number(next.anteriorX) - Number(state.openingOffsetsMm.anteriorX || 0)) <= eps &&
+        Math.abs(Number(next.anteriorY) - Number(state.openingOffsetsMm.anteriorY || 0)) <= eps &&
+        Math.abs(Number(next.posteriorX) - Number(state.openingOffsetsMm.posteriorX || 0)) <= eps &&
+        Math.abs(Number(next.posteriorY) - Number(state.openingOffsetsMm.posteriorY || 0)) <= eps;
+      if (unchanged) return;
+      state.openingOffsetsMm.anteriorX = Number(next.anteriorX);
+      state.openingOffsetsMm.anteriorY = Number(next.anteriorY);
+      state.openingOffsetsMm.posteriorX = Number(next.posteriorX);
+      state.openingOffsetsMm.posteriorY = Number(next.posteriorY);
       updateTunnelOpeningMarkers();
       updateMovedTunnelMeshes();
       emitFixMetricsToParent();
@@ -1634,18 +1914,121 @@
 
     function applyFixTechniquePayload(payload) {
       if (!payload || typeof payload !== "object") return;
+      const toBool = (raw, fallback) => {
+        if (typeof raw === "boolean") return raw;
+        if (typeof raw === "number") return raw !== 0;
+        if (typeof raw === "string") {
+          const t = raw.trim().toLowerCase();
+          if (t === "1" || t === "true" || t === "yes" || t === "on") return true;
+          if (t === "0" || t === "false" || t === "no" || t === "off") return false;
+        }
+        return !!fallback;
+      };
       const tech = String(payload.technique || state.fixationTechnique || "Soft tissue");
+      const antModeRaw = String(payload.anterior_mode || state.anteriorFixationMode || "Transtibial tunnel");
+      const antImplantRaw = String(payload.anchor_implant_type || state.anteriorAnchorImplantType || "Interference screw");
+      const showFemurRaw = payload.show_femur_bone;
+      const showTibiaRaw = payload.show_tibia_bone;
+      const showContraRaw = payload.show_contralateral_meniscus;
+      const anchorDepthRaw = Number(payload.anchor_socket_depth_mm);
+      const anchorDiamRaw = Number(payload.anchor_socket_diameter_mm);
       const depth = Number(payload.bridge_depth_mm);
       const lenAdj = Number(payload.bridge_length_adjust_mm);
+      const lenAdjPostRaw = Number(payload.bridge_posterior_length_adjust_mm);
+      const angleRaw = Number(payload.bridge_slot_angle_deg);
+      const siShiftRaw = Number(payload.bridge_si_shift_mm);
+      const nextAnteriorMode = antModeRaw.trim().toLowerCase().startsWith("mini-open")
+        ? "Mini-open anchor"
+        : "Transtibial tunnel";
+      const nextAnteriorImplant = antImplantRaw.trim().toLowerCase().startsWith("all")
+        ? "All-suture anchor"
+        : "Interference screw";
+      const nextDepth = Number.isFinite(depth)
+        ? Math.max(1.0, Math.min(20.0, depth))
+        : Number(state.bridgeDepthMm || 7.0);
+      const nextLenAdj = Number.isFinite(lenAdj)
+        ? Math.max(-30.0, Math.min(30.0, lenAdj))
+        : Number(state.bridgeLengthAdjustMm || 0.0);
+      const nextLenAdjPost = Number.isFinite(lenAdjPostRaw)
+        ? Math.max(-30.0, Math.min(30.0, lenAdjPostRaw))
+        : Number(state.bridgePosteriorLengthAdjustMm || 0.0);
+      const nextAngleDeg = Number.isFinite(angleRaw)
+        ? Math.max(-30.0, Math.min(30.0, angleRaw))
+        : Number(state.bridgeAngleDeg || 0.0);
+      const nextSiShiftMm = Number.isFinite(siShiftRaw)
+        ? Math.max(-12.0, Math.min(12.0, siShiftRaw))
+        : Number(state.bridgeSiShiftMm || 0.0);
+      const fallbackDepth = nextAnteriorImplant === "All-suture anchor" ? 20.0 : 22.0;
+      const fallbackDiam = nextAnteriorImplant === "All-suture anchor" ? 2.6 : 4.75;
+      const nextAnchorDepth = Number.isFinite(anchorDepthRaw)
+        ? Math.max(4.0, Math.min(30.0, anchorDepthRaw))
+        : Number(state.anteriorAnchorSocketDepthMm || fallbackDepth || 22.0);
+      const nextAnchorDiam = Number.isFinite(anchorDiamRaw)
+        ? Math.max(1.5, Math.min(8.0, anchorDiamRaw))
+        : Number(state.anteriorAnchorSocketDiameterMm || fallbackDiam || 4.75);
+      const nextShowFemur = toBool(showFemurRaw, state.showFemurBoneMask);
+      const nextShowTibia = toBool(showTibiaRaw, state.showTibiaBoneMask);
+      const nextShowContra = toBool(showContraRaw, state.showContralateralMeniscus);
+      const eps = 1e-6;
+      const unchanged =
+        String(state.fixationTechnique || "") === String(tech) &&
+        String(state.anteriorFixationMode || "") === String(nextAnteriorMode) &&
+        String(state.anteriorAnchorImplantType || "") === String(nextAnteriorImplant) &&
+        Boolean(state.showFemurBoneMask) === Boolean(nextShowFemur) &&
+        Boolean(state.showTibiaBoneMask) === Boolean(nextShowTibia) &&
+        Boolean(state.showContralateralMeniscus) === Boolean(nextShowContra) &&
+        Math.abs(Number(state.anteriorAnchorSocketDepthMm || 0) - Number(nextAnchorDepth)) <= eps &&
+        Math.abs(Number(state.anteriorAnchorSocketDiameterMm || 0) - Number(nextAnchorDiam)) <= eps &&
+        Math.abs(Number(state.bridgeDepthMm || 0) - Number(nextDepth)) <= eps &&
+        Math.abs(Number(state.bridgeLengthAdjustMm || 0) - Number(nextLenAdj)) <= eps &&
+        Math.abs(Number(state.bridgePosteriorLengthAdjustMm || 0) - Number(nextLenAdjPost)) <= eps &&
+        Math.abs(Number(state.bridgeAngleDeg || 0) - Number(nextAngleDeg)) <= eps &&
+        Math.abs(Number(state.bridgeSiShiftMm || 0) - Number(nextSiShiftMm)) <= eps;
+      if (unchanged) return;
       state.fixationTechnique = tech;
-      if (Number.isFinite(depth)) {
-        state.bridgeDepthMm = Math.max(1.0, Math.min(20.0, depth));
+      state.anteriorFixationMode = String(nextAnteriorMode);
+      state.anteriorAnchorImplantType = String(nextAnteriorImplant);
+      state.anteriorAnchorSocketDepthMm = Number(nextAnchorDepth);
+      state.anteriorAnchorSocketDiameterMm = Number(nextAnchorDiam);
+      state.showFemurBoneMask = !!nextShowFemur;
+      state.showTibiaBoneMask = !!nextShowTibia;
+      state.showContralateralMeniscus = !!nextShowContra;
+      state.bridgeDepthMm = Number(nextDepth);
+      state.bridgeLengthAdjustMm = Number(nextLenAdj);
+      state.bridgePosteriorLengthAdjustMm = Number(nextLenAdjPost);
+      state.bridgeAngleDeg = Number(nextAngleDeg);
+      state.bridgeSiShiftMm = Number(nextSiShiftMm);
+      applyFixBoneMaskVisibility();
+      // Rebuild start markers immediately so A/P draggable handles disappear in bone-bridge mode.
+      updateStartMarkers();
+    }
+
+    function applyEvalBoneVisibilityPayload(payload) {
+      if (!payload || typeof payload !== "object") return;
+      const toBool = (raw, fallback) => {
+        if (typeof raw === "boolean") return raw;
+        if (typeof raw === "number") return raw !== 0;
+        if (typeof raw === "string") {
+          const t = raw.trim().toLowerCase();
+          if (t === "1" || t === "true" || t === "yes" || t === "on") return true;
+          if (t === "0" || t === "false" || t === "no" || t === "off") return false;
+        }
+        return !!fallback;
+      };
+      const nextShowFemur = toBool(payload.show_femur_bone, state.showFemurBoneMask);
+      const nextShowTibia = toBool(payload.show_tibia_bone, state.showTibiaBoneMask);
+      const nextShowContra = toBool(payload.show_contralateral_meniscus, state.showContralateralMeniscus);
+      if (
+        Boolean(state.showFemurBoneMask) === Boolean(nextShowFemur) &&
+        Boolean(state.showTibiaBoneMask) === Boolean(nextShowTibia) &&
+        Boolean(state.showContralateralMeniscus) === Boolean(nextShowContra)
+      ) {
+        return;
       }
-      if (Number.isFinite(lenAdj)) {
-        state.bridgeLengthAdjustMm = Math.max(-30.0, Math.min(30.0, lenAdj));
-      }
-      updateTunnelOpeningMarkers();
-      updateMovedTunnelMeshes();
+      state.showFemurBoneMask = !!nextShowFemur;
+      state.showTibiaBoneMask = !!nextShowTibia;
+      state.showContralateralMeniscus = !!nextShowContra;
+      applyFixBoneMaskVisibility();
     }
 
     function addOpeningRing(group, xyz, colorHex, name) {
@@ -1697,6 +2080,23 @@
       return grp;
     }
 
+    function isMiniOpenAnchorAnteriorMode() {
+      return String(state.anteriorFixationMode || "").trim().toLowerCase().startsWith("mini-open");
+    }
+
+    function anteriorAnchorSocketSpec() {
+      const raw = String(state.anteriorAnchorImplantType || "").trim().toLowerCase();
+      const fallback = raw.startsWith("all")
+        ? { diameter_mm: 2.6, depth_mm: 20.0 }
+        : { diameter_mm: 4.75, depth_mm: 22.0 };
+      const depth = Number(state.anteriorAnchorSocketDepthMm);
+      const diam = Number(state.anteriorAnchorSocketDiameterMm);
+      return {
+        diameter_mm: Number.isFinite(diam) ? Math.max(1.5, Math.min(8.0, diam)) : Number(fallback.diameter_mm),
+        depth_mm: Number.isFinite(depth) ? Math.max(4.0, Math.min(30.0, depth)) : Number(fallback.depth_mm),
+      };
+    }
+
     function updateMovedTunnelMeshes() {
       if (!tunnelPreviewRoot) return;
       const starts = state.fixationStarts || {};
@@ -1704,6 +2104,20 @@
       const key = JSON.stringify({
         mode: viewerMode,
         tech: state.fixationTechnique,
+        antMode: state.anteriorFixationMode,
+        antImplant: state.anteriorAnchorImplantType,
+        antDepth: state.anteriorAnchorSocketDepthMm,
+        antDiam: state.anteriorAnchorSocketDiameterMm,
+        bridgeLenAnt: state.bridgeLengthAdjustMm,
+        bridgeLenPost: state.bridgePosteriorLengthAdjustMm,
+        bridgeAng: state.bridgeAngleDeg,
+        bridgeSi: state.bridgeSiShiftMm,
+        offAx: state.openingOffsetsMm && state.openingOffsetsMm.anteriorX,
+        offAy: state.openingOffsetsMm && state.openingOffsetsMm.anteriorY,
+        offPx: state.openingOffsetsMm && state.openingOffsetsMm.posteriorX,
+        offPy: state.openingOffsetsMm && state.openingOffsetsMm.posteriorY,
+        aRoot: state.rootAnchors && state.rootAnchors.anterior,
+        pRoot: state.rootAnchors && state.rootAnchors.posterior,
         aS: starts.anterior,
         pS: starts.posterior,
         aM: !!moved.anterior,
@@ -1714,6 +2128,7 @@
       clearGroup(tunnelPreviewRoot);
       if (viewerMode !== "fix") return;
       if (String(state.fixationTechnique || "").toLowerCase().startsWith("bone bridge")) return;
+      const includeAnteriorTunnel = !isMiniOpenAnchorAnteriorMode();
       const o = computeTunnelOpenings();
       if (!o) return;
       const add = (target, color) => {
@@ -1724,7 +2139,7 @@
         const c = buildTunnelPreviewCylinder(s, e, color);
         if (c) tunnelPreviewRoot.add(c);
       };
-      add("anterior", 0x4ade80);
+      if (includeAnteriorTunnel) add("anterior", 0x4ade80);
       add("posterior", 0xf472b6);
     }
 
@@ -1769,29 +2184,40 @@
         state.lastOpeningVisualKey = "";
         clearGroup(rootOpeningRoot);
         updateBridgeSlotOverlay(null);
+        updateAnteriorAnchorOverlay(null);
         emitFixMetricsToParent(null);
         return;
       }
       const isBridge = String(state.fixationTechnique || "").toLowerCase().startsWith("bone bridge");
+      const canCacheVisual = !isBridge || !!getTibiaBoneMesh();
       const oKey = JSON.stringify({
         mode: viewerMode,
         tech: state.fixationTechnique,
+        antMode: state.anteriorFixationMode,
+        antImplant: state.anteriorAnchorImplantType,
+        antDepth: state.anteriorAnchorSocketDepthMm,
+        antDiam: state.anteriorAnchorSocketDiameterMm,
+        aStart: state.fixationStarts && state.fixationStarts.anterior,
         d: Number(state.bridgeDepthMm || 0),
         l: Number(state.bridgeLengthAdjustMm || 0),
+        lp: Number(state.bridgePosteriorLengthAdjustMm || 0),
+        ang: Number(state.bridgeAngleDeg || 0),
+        si: Number(state.bridgeSiShiftMm || 0),
         a: o.anterior,
         p: o.posterior,
       });
-      if (oKey === state.lastOpeningVisualKey) {
+      if (canCacheVisual && oKey === state.lastOpeningVisualKey) {
         emitFixMetricsToParent(o);
         return;
       }
-      state.lastOpeningVisualKey = oKey;
+      state.lastOpeningVisualKey = canCacheVisual ? oKey : "";
       clearGroup(rootOpeningRoot);
       if (!isBridge) {
         addOpeningRing(rootOpeningRoot, o.anterior, 0x7ed8ff, "opening_anterior");
         addOpeningRing(rootOpeningRoot, o.posterior, 0x7ed8ff, "opening_posterior");
       }
       updateBridgeSlotOverlay(o);
+      updateAnteriorAnchorOverlay(o);
       emitFixMetricsToParent(o);
     }
 
@@ -1809,6 +2235,7 @@
         updateMovedTunnelMeshes();
         return;
       }
+      const isMiniAnchor = isMiniOpenAnchorAnteriorMode();
       const asVec3 = (v) => {
         if (!Array.isArray(v) || v.length !== 3) return null;
         return [Number(v[0]), Number(v[1]), Number(v[2])];
@@ -1865,19 +2292,31 @@
         hit.userData.fixationTarget = s.userData.fixationTarget;
         hit.userData.hoverProxy = s;
         markerRoot.add(hit);
-        const lbl = buildCircleLabelSprite(labelText, color);
-        if (lbl) {
-          lbl.position.set(px, py, pz + 3.2);
-          lbl.userData.fixationTarget = s.userData.fixationTarget;
-          lbl.userData.baseScale = 1.0;
-          lbl.userData.hoverProxy = s;
-          markerRoot.add(lbl);
+        if (String(labelText || "").trim()) {
+          const lbl = buildCircleLabelSprite(labelText, color);
+          if (lbl) {
+            lbl.position.set(px, py, pz + 3.2);
+            lbl.userData.fixationTarget = s.userData.fixationTarget;
+            lbl.userData.baseScale = 1.0;
+            lbl.userData.hoverProxy = s;
+            markerRoot.add(lbl);
+          }
         }
       };
       const antStart = asVec3(state.fixationStarts.anterior) || asVec3(state.rootAnchors.anterior);
       const postStart = asVec3(state.fixationStarts.posterior) || asVec3(state.rootAnchors.posterior);
-      add(antStart, 0x4ade80, "start_anterior", "A");
-      add(postStart, 0xf472b6, "start_posterior", "P");
+      if (isMiniAnchor) {
+        const o = computeTunnelOpenings();
+        const anchorGeom = anteriorAnchorGeometry(o);
+        const handle = anchorGeom && Array.isArray(anchorGeom.rodEnd)
+          ? anchorGeom.rodEnd
+          : antStart;
+        add(handle, 0xf59e0b, "start_anterior_anchor_handle", "");
+        add(postStart, 0xf472b6, "start_posterior", "P");
+      } else {
+        add(antStart, 0x4ade80, "start_anterior", "A");
+        add(postStart, 0xf472b6, "start_posterior", "P");
+      }
       updateTunnelOpeningMarkers();
       updateMovedTunnelMeshes();
     }
@@ -2004,11 +2443,38 @@
       return String(apiBaseEl.value || "").replace(/\/+$/, "");
     }
 
+    const API_JSON_TIMEOUT_MS = 35_000;
+    const API_MESH_TIMEOUT_MS = 90_000;
+
+    async function fetchWithTimeout(url, init, timeoutMs) {
+      const ms = Number(timeoutMs);
+      if (!Number.isFinite(ms) || ms <= 0) {
+        return fetch(url, init);
+      }
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => {
+        try {
+          ctrl.abort();
+        } catch (_e) {}
+      }, Math.round(ms));
+      try {
+        const mergedInit = Object.assign({}, init || {}, { signal: ctrl.signal });
+        return await fetch(url, mergedInit);
+      } catch (err) {
+        if (err && String(err.name || "") === "AbortError") {
+          throw new Error(`Request timed out after ${Math.round(ms / 1000)}s: ${String(url || "")}`);
+        }
+        throw err;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
     async function requestJson(method, path, body) {
       const url = apiBase() + path;
       const init = { method, headers: { "Content-Type": "application/json" } };
       if (body !== undefined) init.body = JSON.stringify(body);
-      const res = await fetch(url, init);
+      const res = await fetchWithTimeout(url, init, API_JSON_TIMEOUT_MS);
       const txt = await res.text();
       let data = null;
       try {
@@ -2017,6 +2483,13 @@
         data = { raw: txt };
       }
       return { okHttp: res.ok, status: res.status, data, url };
+    }
+
+    function withCompartmentQuery(path) {
+      const rawComp = String(compartmentEl && compartmentEl.value ? compartmentEl.value : "medial").trim().toLowerCase();
+      const comp = rawComp.startsWith("lat") ? "lateral" : "medial";
+      const sep = String(path || "").includes("?") ? "&" : "?";
+      return `${String(path || "")}${sep}compartment=${encodeURIComponent(comp)}`;
     }
 
     function validateOrientationGuard(guard) {
@@ -2041,7 +2514,7 @@
 
     async function fetchArrayBuffer(urlPath) {
       const full = resolveUrl(urlPath);
-      const res = await fetch(full);
+      const res = await fetchWithTimeout(full, undefined, API_MESH_TIMEOUT_MS);
       const buf = await res.arrayBuffer();
       return { okHttp: res.ok, status: res.status, buf, url: full };
     }
@@ -2150,6 +2623,9 @@
       bridgeSlotRoot = new THREE.Group();
       bridgeSlotRoot.name = "bridge_slot_overlay";
       scene.add(bridgeSlotRoot);
+      anchorSocketRoot = new THREE.Group();
+      anchorSocketRoot.name = "anchor_socket_overlay";
+      scene.add(anchorSocketRoot);
       const amb = new THREE.AmbientLight(0x8899bb, 0.55);
       scene.add(amb);
       const dir = new THREE.DirectionalLight(0xffffff, 0.85);
@@ -2224,6 +2700,49 @@
       return hits[0].point;
     }
 
+    function getPointerRay(ev) {
+      if (!renderer || !camera) return null;
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      return raycaster.ray;
+    }
+
+    function getPlaneHit(ev, plane) {
+      if (!plane) return null;
+      const ray = getPointerRay(ev);
+      if (!ray) return null;
+      const hit = new THREE.Vector3();
+      const ok = ray.intersectPlane(plane, hit);
+      return ok ? hit : null;
+    }
+
+    function isFreeAnchorHandleDragTarget(target) {
+      if (viewerMode !== "fix") return false;
+      if (String(target || "") !== "anterior") return false;
+      if (!isMiniOpenAnchorAnteriorMode()) return false;
+      return !String(state.fixationTechnique || "").toLowerCase().startsWith("bone bridge");
+    }
+
+    function applyFreeAnchorHandlePoint(point3) {
+      if (!point3) return;
+      const next = [Number(point3.x), Number(point3.y), Number(point3.z)];
+      if (!isFinite(next[0]) || !isFinite(next[1]) || !isFinite(next[2])) return;
+      const prev = Array.isArray(state.fixationStarts.anterior) ? state.fixationStarts.anterior : null;
+      if (prev && prev.length === 3) {
+        const dx = Number(next[0]) - Number(prev[0]);
+        const dy = Number(next[1]) - Number(prev[1]);
+        const dz = Number(next[2]) - Number(prev[2]);
+        if ((dx * dx + dy * dy + dz * dz) <= 1e-6) return;
+      }
+      state.fixationStarts.anterior = next;
+      state.movedStarts.anterior = true;
+      refreshFixationText();
+      updateStartMarkers();
+      emitFixStartOverridesToParent({ force: true });
+    }
+
     function getMarkerHit(ev) {
       if (!renderer || !camera || !markerRoot || markerRoot.children.length < 1) return null;
       const rect = renderer.domElement.getBoundingClientRect();
@@ -2241,17 +2760,44 @@
       const target = String(markerHit.object?.userData?.fixationTarget || "");
       if (target !== "anterior" && target !== "posterior") return;
       state.dragTarget = target;
-      const p = getTibiaHit(ev);
       state.dragActive = true;
+      state.dragMode = isFreeAnchorHandleDragTarget(target) ? "free_anchor" : "snap";
       if (controls) controls.enabled = false;
-      if (p) {
-        await runSnapStartWithCandidate(
-          state.dragTarget,
-          [p.x, p.y, p.z],
-          { silentLog: true, live: true }
-        );
+      if (state.dragMode === "free_anchor") {
+        const startPoint = markerHit.point instanceof THREE.Vector3
+          ? markerHit.point.clone()
+          : (Array.isArray(state.fixationStarts.anterior) && state.fixationStarts.anterior.length === 3)
+            ? new THREE.Vector3(
+                Number(state.fixationStarts.anterior[0]),
+                Number(state.fixationStarts.anterior[1]),
+                Number(state.fixationStarts.anterior[2])
+              )
+            : null;
+        if (startPoint && camera) {
+          const normal = new THREE.Vector3();
+          camera.getWorldDirection(normal);
+          if (normal.lengthSq() > 1e-8) {
+            state.dragPlane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal.normalize(), startPoint);
+          } else {
+            state.dragPlane = null;
+          }
+        } else {
+          state.dragPlane = null;
+        }
+        const planeHit = getPlaneHit(ev, state.dragPlane);
+        if (planeHit) applyFreeAnchorHandlePoint(planeHit);
+        setStatus("Dragging anterior anchor handle in free space.", true);
       } else {
-        setStatus(`Dragging ${state.dragTarget}: move cursor over tibia.`, true);
+        const p = getTibiaHit(ev);
+        if (p) {
+          await runSnapStartWithCandidate(
+            state.dragTarget,
+            [p.x, p.y, p.z],
+            { silentLog: true, live: true }
+          );
+        } else {
+          setStatus(`Dragging ${state.dragTarget}: move cursor over tibia.`, true);
+        }
       }
     }
 
@@ -2259,6 +2805,15 @@
       const mh = getMarkerHit(ev);
       setMarkerHover(mh ? mh.object : null);
       if (!state.dragActive || !state.dragTarget) return;
+      if (state.dragMode === "free_anchor") {
+        const now = performance.now();
+        if ((now - Number(state.lastFreeDragTs || 0)) < 16) return;
+        const planeHit = getPlaneHit(ev, state.dragPlane);
+        if (!planeHit) return;
+        state.lastFreeDragTs = now;
+        applyFreeAnchorHandlePoint(planeHit);
+        return;
+      }
       const now = performance.now();
       if ((now - Number(state.lastSnapTs || 0)) < 110) return;
       const p = getTibiaHit(ev);
@@ -2274,6 +2829,8 @@
     function onViewportPointerUp() {
       if (!state.dragActive) return;
       state.dragActive = false;
+      state.dragMode = "snap";
+      state.dragPlane = null;
       if (controls) controls.enabled = true;
       setStatus(`Drag ${state.dragTarget || "target"} complete.`, true);
       state.dragTarget = null;
@@ -2312,10 +2869,15 @@
       state.tibiaCartilageSamples = null;
       state.movedStarts.anterior = false;
       state.movedStarts.posterior = false;
+      state.lastOpeningVisualKey = "";
+      state.lastTunnelVisualKey = "";
+      state.lastBridgeCutKey = "";
+      state.lastFixStartOverridesKey = "";
       if (markerRoot) clearGroup(markerRoot);
       if (rootOpeningRoot) clearGroup(rootOpeningRoot);
       if (tunnelPreviewRoot) clearGroup(tunnelPreviewRoot);
       if (bridgeSlotRoot) clearGroup(bridgeSlotRoot);
+      if (anchorSocketRoot) clearGroup(anchorSocketRoot);
       while (meshRoot.children.length) {
         const o = meshRoot.children[0];
         meshRoot.remove(o);
@@ -2337,6 +2899,27 @@
           m.opacity = useXray ? 0.22 : 0.9;
           m.depthWrite = !useXray;
           m.needsUpdate = true;
+        }
+      }
+    }
+
+    function applyFixBoneMaskVisibility() {
+      if (!meshRoot) return;
+      const showFemur = Boolean(state.showFemurBoneMask);
+      const showTibia = Boolean(state.showTibiaBoneMask);
+      const showContraMeniscus = Boolean(state.showContralateralMeniscus);
+      for (const obj of meshRoot.children || []) {
+        const nm = String((obj && obj.name) || "");
+        if (nm === "femur_bone") {
+          obj.visible = showFemur;
+          continue;
+        }
+        if (nm === "tibia_bone" || nm === "tibia_bone_extension") {
+          obj.visible = showTibia;
+          continue;
+        }
+        if (nm === "contralateral_meniscus_true") {
+          obj.visible = showContraMeniscus;
         }
       }
     }
@@ -2929,11 +3512,22 @@
           tibia_bone_extension: 0xb8c4d4,
           femur_cartilage: 0x88ccaa,
           tibia_cartilage: 0x66aacc,
+          contralateral_meniscus_true: 0x4ec8ff,
           scaffold: 0xff8844,
+          scaffold_preview: 0xff8844,
           tibia_pick_points: 0xffff44,
         };
+        const isScaffoldMesh = meshId === "scaffold" || meshId === "scaffold_preview";
         const c = colors[meshId] ?? 0x8888ff;
-        const op = meshId.includes("cartilage") ? 0.45 : meshId === "scaffold" ? 0.92 : meshId === "tibia_bone_extension" ? 0.96 : 1;
+        const op = meshId.includes("cartilage")
+          ? 0.45
+          : meshId === "contralateral_meniscus_true"
+            ? 0.52
+            : isScaffoldMesh
+              ? 0.92
+              : meshId === "tibia_bone_extension"
+                ? 0.96
+                : 1;
         obj = meshFromVerticesFaces(npz, c, op);
         if (obj) {
           obj.name = meshId;
@@ -2968,6 +3562,7 @@
           disposeObject3D(prev);
         }
         applyBoneXrayMode();
+        applyFixBoneMaskVisibility();
         if (!didFit) {
           didFit = true;
           fitCameraToObject(meshRoot);
@@ -3031,10 +3626,16 @@
           }
           state.movedStarts.anterior = false;
           state.movedStarts.posterior = false;
-          state.openingOffsetsMm.anteriorX = 0.0;
-          state.openingOffsetsMm.anteriorY = 0.0;
-          state.openingOffsetsMm.posteriorX = 0.0;
-          state.openingOffsetsMm.posteriorY = 0.0;
+          // Preserve externally-controlled tunnel entry offsets across bootstrap/reload.
+          // Parent Gradio state is the source of truth and may re-broadcast offsets immediately.
+          if (!state.openingOffsetsMm || typeof state.openingOffsetsMm !== "object") {
+            state.openingOffsetsMm = {
+              anteriorX: 0.0,
+              anteriorY: 0.0,
+              posteriorX: 0.0,
+              posteriorY: 0.0,
+            };
+          }
           if (Array.isArray(lm.anterior_root_xyz_mm) && lm.anterior_root_xyz_mm.length === 3) {
             state.rootAnchors.anterior = [
               Number(lm.anterior_root_xyz_mm[0]),
@@ -3065,6 +3666,13 @@
           }
           refreshFixationText();
           updateStartMarkers();
+          if (state.pendingFixStartOverrides && typeof state.pendingFixStartOverrides === "object") {
+            const pending = state.pendingFixStartOverrides;
+            state.pendingFixStartOverrides = null;
+            applyFixStartOverridesPayload(pending, { allowPreBootstrap: true });
+          } else {
+            emitFixStartOverridesToParent({ force: true });
+          }
           setStatus(`Bootstrap OK · scene_revision=${state.sceneRevision}`, true);
           return true;
         } else {
@@ -3098,6 +3706,8 @@
         femur_bone: document.getElementById("chkFemur").checked,
         tibia_bone: document.getElementById("chkTibia").checked,
         tibia_bone_extension: document.getElementById("chkTibia").checked,
+        // Always fetch this mesh so toggling visibility later works immediately.
+        contralateral_meniscus_true: true,
         scaffold: document.getElementById("chkScaf").checked,
         centerline: document.getElementById("chkCL").checked,
       };
@@ -3116,6 +3726,10 @@
           state.pendingBridgePose = null;
           applyPoseBridgePayload(p);
         }
+        // Bridge/tunnel payloads can arrive during mesh fetch; always force one fresh redraw now.
+        state.lastOpeningVisualKey = "";
+        state.lastTunnelVisualKey = "";
+        state.lastBridgeCutKey = "";
         // Mesh reload clears marker groups; rebuild fixation openings/start markers.
         updateStartMarkers();
         fitCameraToObject(getDefaultFocusObject() || meshRoot);
@@ -3222,6 +3836,18 @@
         applyTunnelOffsetPayload(d.payload || {});
         return;
       }
+      if (t === "mat_v2_eval_bone_visibility_set") {
+        applyEvalBoneVisibilityPayload(d.payload || {});
+        return;
+      }
+      if (t === "mat_v2_fix_start_overrides_set") {
+        applyFixStartOverridesPayload(d.payload || {});
+        return;
+      }
+      if (t === "mat_v2_fix_start_overrides_request") {
+        emitFixStartOverridesToParent({ force: true });
+        return;
+      }
       if (t === "mat_v2_fix_technique_set") {
         applyFixTechniquePayload(d.payload || {});
       }
@@ -3240,7 +3866,7 @@
         lod: "drag",
       };
       try {
-        const out = await requestJson("POST", `/api/v2/cases/${encodeURIComponent(runId)}/pose/preview`, body);
+        const out = await requestJson("POST", withCompartmentQuery(`/api/v2/cases/${encodeURIComponent(runId)}/pose/preview`), body);
         if (token !== state.previewToken) return;
         const code = out.data && out.data.error && out.data.error.code;
         if (out.status === 409 && code === "REQUEST_SUPERSEDED") {
@@ -3358,7 +3984,7 @@
       state.snapBusy = true;
       const t0 = performance.now();
       try {
-        const out = await requestJson("POST", `/api/v2/cases/${encodeURIComponent(runId)}/fixation/snap-start`, body);
+        const out = await requestJson("POST", withCompartmentQuery(`/api/v2/cases/${encodeURIComponent(runId)}/fixation/snap-start`), body);
         if (myToken !== state.snapToken) return;
         if (!opts.silentLog) appendLog("fixation snap-start", out);
         const code = extractApiCode(out);
@@ -3383,6 +4009,7 @@
           }
           refreshFixationText();
           updateStartMarkers();
+          emitFixStartOverridesToParent({ force: true });
           setStatus(`Snap ${t} OK · d=${Number(d.surface_distance_mm || 0).toFixed(3)} mm`, true);
           if (opts.live) {
             const dt = performance.now() - t0;
@@ -3437,7 +4064,7 @@
       };
       setStatus("Committing fixation…", true);
       try {
-        const out = await requestJson("POST", `/api/v2/cases/${encodeURIComponent(runId)}/fixation/commit`, body);
+        const out = await requestJson("POST", withCompartmentQuery(`/api/v2/cases/${encodeURIComponent(runId)}/fixation/commit`), body);
         appendLog("fixation commit", out);
         const code = extractApiCode(out);
         if (out.status === 409 && code === "REQUEST_SUPERSEDED") {
@@ -3463,6 +4090,7 @@
           }
           refreshFixationText();
           updateStartMarkers();
+          emitFixStartOverridesToParent({ force: true });
           state.sceneRevision = Number(d.scene_revision ?? state.sceneRevision);
           const ov = Array.isArray(d.overlay_meshes) ? d.overlay_meshes[0] : null;
           if (ov && ov.url && meshRoot) {
@@ -3506,7 +4134,7 @@
       };
       setStatus("Committing pose…", true);
       try {
-        const out = await requestJson("POST", `/api/v2/cases/${encodeURIComponent(runId)}/pose/commit`, body);
+        const out = await requestJson("POST", withCompartmentQuery(`/api/v2/cases/${encodeURIComponent(runId)}/pose/commit`), body);
         appendLog("pose commit", out);
         if (out.okHttp && out.data && out.data.ok) {
           const data = out.data.data || {};
@@ -3559,30 +4187,33 @@
       const autoQ = String(qs.get("auto") || "1").trim().toLowerCase();
       if (!runId || autoQ === "0" || autoQ === "false" || autoQ === "off" || autoQ === "no") return;
       setRenderingOverlay(true, "Rendering...");
+      try {
+        if (modeQ === "fix") {
+          document.getElementById("chkCL").checked = false;
+          document.getElementById("chkScaf").checked = true;
+          document.getElementById("fxMode").value = "Transtibial tunnel";
+          state.fixationTechnique = String(document.getElementById("fxTechnique").value || "Soft tissue");
+          state.bridgeDepthMm = 7.0;
+          state.bridgeLengthAdjustMm = 0.0;
+          state.bridgePosteriorLengthAdjustMm = 0.0;
+          state.bridgeAngleDeg = 0.0;
+          state.bridgeSiShiftMm = 0.0;
+        } else if (modeQ === "eval" || modeQ === "mod") {
+          document.getElementById("chkScaf").checked = true;
+        }
 
-      if (modeQ === "fix") {
-        document.getElementById("chkCL").checked = false;
-        document.getElementById("chkScaf").checked = true;
-        document.getElementById("fxMode").value = "Transtibial tunnel";
-        state.fixationTechnique = String(document.getElementById("fxTechnique").value || "Soft tissue");
-        state.bridgeDepthMm = 7.0;
-        state.bridgeLengthAdjustMm = 0.0;
-      } else if (modeQ === "eval" || modeQ === "mod") {
-        document.getElementById("chkScaf").checked = true;
-      }
-
-      setStatus(`Auto init (${modeQ || "preview"})…`, true);
-      const bootOk = await doBootstrap();
-      if (!bootOk) {
+        setStatus(`Auto init (${modeQ || "preview"})…`, true);
+        const bootOk = await doBootstrap();
+        if (!bootOk) return;
+        const loadOk = await doLoadScene();
+        if (!loadOk) return;
+        setStatus("Auto init complete.", true);
+      } catch (e) {
+        appendLog("auto init error", String(e));
+        setStatus("Auto init failed.", false);
+      } finally {
         setRenderingOverlay(false);
-        return;
       }
-      const loadOk = await doLoadScene();
-      if (!loadOk) {
-        setRenderingOverlay(false);
-        return;
-      }
-      setStatus("Auto init complete.", true);
     }
 
     refreshFixationText();
