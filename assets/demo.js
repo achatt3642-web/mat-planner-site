@@ -380,21 +380,6 @@
 
   function fmt(v, dp) { return Number(v).toFixed(dp === undefined ? 1 : dp); }
 
-  function metricCard(label, value, sub) {
-    return "<div class=\"metric-card\"><span class=\"m-label\">" + label + "</span><span class=\"m-value\">" + value + "</span>" + (sub ? "<span class=\"m-sub\">" + sub + "</span>" : "") + "</div>";
-  }
-  function fillMetrics() {
-    if (!S) return;
-    var p = S.predictions_mm || {}, u = S.uncertainty_mm || {};
-    var html = "";
-    html += metricCard("Medial graft (v11)", fmt(p.medial_length_mm) + " × " + fmt(p.medial_width_mm) + " mm", "±" + fmt(u.medial_length_mm) + " / ±" + fmt(u.medial_width_mm) + " mm");
-    html += metricCard("Lateral graft (v11)", fmt(p.lateral_length_mm) + " × " + fmt(p.lateral_width_mm) + " mm", "±" + fmt(u.lateral_length_mm) + " / ±" + fmt(u.lateral_width_mm) + " mm");
-    if (S.tibia_span_before_mm) html += metricCard("Tibial ML span", fmt(S.tibia_span_before_mm) + " → " + fmt(S.tibia_span_after_mm) + " mm", "shaft reconstruction check");
-    var lp = S.locked_eval_pose || {};
-    html += metricCard("Locked pose", "AP " + fmt(lp.ap_shift_mm) + " · ML " + fmt(lp.ml_shift_mm) + " · SI " + fmt(lp.si_shift_mm) + " mm", "rot x/y/z " + fmt(lp.rotation_x_deg) + "° / " + fmt(lp.rotation_y_deg) + "° / " + fmt(lp.rotation_z_deg) + "°");
-    $("metrics-strip").innerHTML = html;
-  }
-
   /* ---------- tabs ---------- */
 
   function activateTab(tab) {
@@ -559,7 +544,6 @@
     applyAnteriorModeUi();
     applyPoseLockUi();
     setFixMetricMode(readHiddenValue("mat_fix_technique_state", "Soft tissue"), readRadioValueFromWrap("mat_fix_anterior_mode", "Transtibial tunnel"));
-    fillMetrics();
   }
 
   window.__matDemo = {
