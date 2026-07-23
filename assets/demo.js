@@ -362,24 +362,7 @@
   /* ---------- study banner + pipeline cards (page content around the app) ---------- */
 
   function fmt(v, dp) { return Number(v).toFixed(dp === undefined ? 1 : dp); }
-  function chip(html) {
-    var s = document.createElement("span");
-    s.className = "fact-chip";
-    s.innerHTML = html;
-    return s;
-  }
-  function fillStudy() {
-    var f = $("study-facts");
-    if (!f || !S) return;
-    f.textContent = "";
-    var d = S.demographics || {};
-    f.appendChild(chip("Side <b>" + String(S.side || "?").toUpperCase() + " knee</b>"));
-    f.appendChild(chip("Source <b>DICOM series</b> · <span class=\"mono\">" + (S.mri_source_label || "series") + "</span>"));
-    f.appendChild(chip("Session <b>" + (S.session_date || "—") + "</b>"));
-    f.appendChild(chip("Patient <b>" + fmt(d.age, 0) + d.sex + "</b> · BMI <b>" + fmt(d.BMI, 1) + "</b> · " + fmt(d.height, 1) + " cm · " + fmt(d.weight, 1) + " kg"));
-    f.appendChild(chip("Segmentation <b>nnU-Net v2</b> · <span class=\"mono\">" + (S.selected_segmentation_model || "registry") + "</span>"));
-    f.appendChild(chip("Scaffold <b>" + (S.scaffold_predictor_version || "v11") + "</b> · Viewer <b>V2</b>"));
-  }
+
   function metricCard(label, value, sub) {
     return "<div class=\"metric-card\"><span class=\"m-label\">" + label + "</span><span class=\"m-value\">" + value + "</span>" + (sub ? "<span class=\"m-sub\">" + sub + "</span>" : "") + "</div>";
   }
@@ -438,75 +421,96 @@
   /* ---------- boot ---------- */
 
   function wire() {
-    document.querySelectorAll(".app-tab").forEach(function (b) {
-      b.addEventListener("click", function () { activateTab(b.getAttribute("data-tab")); });
+    function safe(fn) { try { fn(); } catch (e) { console.error('demo wiring block failed:', e); } }
+    safe(function () {
+      document.querySelectorAll(".app-tab").forEach(function (b) {
+        b.addEventListener("click", function () { activateTab(b.getAttribute("data-tab")); });
+      });
     });
 
-    $("frame-eval").addEventListener("load", function () {
-      setTimeout(function () {
-        pushTunnelOffsetsFrom("eval", true);
-        boneVisKeys.eval = "";
-        pushBoneVisibilityToViewer("eval");
-      }, 1100);
-    }, { once: true });
+    safe(function () {
+      $("frame-eval").addEventListener("load", function () {
+        setTimeout(function () {
+          pushTunnelOffsetsFrom("eval", true);
+          boneVisKeys.eval = "";
+          pushBoneVisibilityToViewer("eval");
+        }, 1100);
+      }, { once: true });
+    });
 
+    safe(function () {
     bindTunnelEntryPadButtons("mat_eval_ant_entry_pad", "eval");
-    bindTunnelEntryPadButtons("mat_eval_post_entry_pad", "eval");
-    bindTunnelEntryPadButtons("mat_fix_ant_entry_pad", "fix");
-    bindTunnelEntryPadButtons("mat_fix_post_entry_pad", "fix");
-    bindEvalPosePadButtons();
-    bindBoneVisibility("eval");
-    bindBoneVisibility("fix");
-    bindFixMetricBridge();
-    bindGSliders();
-
-    $("mat_eval_lock_pose_btn").addEventListener("click", function () {
-      var wrap = $("mat_eval_lock_pose_state");
-      var cb = wrap && wrap.querySelector("input[type='checkbox']");
-      if (!cb) return;
-      cb.checked = !cb.checked;
-      applyPoseLockUi();
-      if (cb.checked) pushEvalPoseFromLeftSliders(true);
-      var status = $("mat_eval_status");
-      if (status) status.textContent = cb.checked
-        ? "Templated meniscus position locked — Tab 3 kept in sync."
-        : "Templated meniscus position unlocked — use the manual pose controls.";
+      bindTunnelEntryPadButtons("mat_eval_post_entry_pad", "eval");
+      bindTunnelEntryPadButtons("mat_fix_ant_entry_pad", "fix");
+      bindTunnelEntryPadButtons("mat_fix_post_entry_pad", "fix");
+      bindEvalPosePadButtons();
+      bindBoneVisibility("eval");
+      bindBoneVisibility("fix");
+      bindFixMetricBridge();
+      bindGSliders();
     });
 
-    $("mat_eval_compartment").addEventListener("change", function () {
-      switchViewerCompartment(this.value);
-      var status = $("mat_eval_status");
-      if (status) status.textContent = "Active compartment: " + this.value + " · viewer re-bootstrapped from snapshot.";
-    });
-
-    $("mat_fix_soft_tissue_btn").addEventListener("click", function () { setTechnique("Soft tissue"); });
-    $("mat_fix_bone_bridge_btn").addEventListener("click", function () { setTechnique("Bone bridge"); });
-    $("mat_fix_anchor_interference_btn").addEventListener("click", function () { setAnchorImplant("Interference screw"); });
-    $("mat_fix_anchor_allsuture_btn").addEventListener("click", function () { setAnchorImplant("All-suture anchor"); });
-    document.querySelectorAll("#mat_fix_anterior_mode input[type='radio']").forEach(function (r) {
-      r.addEventListener("change", applyAnteriorModeUi);
-    });
-
-    $("mat_fix_reset_drag_btn").addEventListener("click", function () {
-      [["mat_eval_ant_entry_x", offsets0.ax], ["mat_eval_ant_entry_y", offsets0.ay], ["mat_eval_post_entry_x", offsets0.px], ["mat_eval_post_entry_y", offsets0.py],
-       ["mat_fix_ant_entry_x", offsets0.ax], ["mat_fix_ant_entry_y", offsets0.ay], ["mat_fix_post_entry_x", offsets0.px], ["mat_fix_post_entry_y", offsets0.py]].forEach(function (kv) {
-        var inp = findSliderInputByWrapId(kv[0]);
-        if (inp) inp.value = String(kv[1]);
+    safe(function () {
+      $("mat_eval_lock_pose_btn").addEventListener("click", function () {
+        var wrap = $("mat_eval_lock_pose_state");
+        var cb = wrap && wrap.querySelector("input[type='checkbox']");
+        if (!cb) return;
+        cb.checked = !cb.checked;
+        applyPoseLockUi();
+        if (cb.checked) pushEvalPoseFromLeftSliders(true);
+        var status = $("mat_eval_status");
+        if (status) status.textContent = cb.checked
+          ? "Templated meniscus position locked — Tab 3 kept in sync."
+          : "Templated meniscus position unlocked — use the manual pose controls.";
       });
-      pushTunnelOffsetsFrom("fix", true);
-      var status = $("mat_fix_status");
-      if (status) status.textContent = "Start points reset to saved session values.";
     });
 
-    $("mat_fix_save_session_btn").addEventListener("click", function () {
-      var snapshot = {};
-      document.querySelectorAll("input").forEach(function (inp, i) {
-        snapshot[inp.closest("[id]") ? inp.closest("[id]").id + ":" + i : "i" + i] =
-          inp.type === "checkbox" ? inp.checked : inp.value;
+    safe(function () {
+      $("mat_eval_compartment").addEventListener("change", function () {
+        switchViewerCompartment(this.value);
+        var status = $("mat_eval_status");
+        if (status) status.textContent = "Active compartment: " + this.value + " · viewer re-bootstrapped from snapshot.";
       });
-      try { localStorage.setItem("mat_demo_session", JSON.stringify({ saved_at: new Date().toISOString(), state: snapshot })); } catch (e) {}
-      var status = $("mat_fix_status");
-      if (status) status.textContent = "Session progress saved (web demo: stored in this browser).";
+    });
+
+    safe(function () {
+      $("mat_fix_soft_tissue_btn").addEventListener("click", function () { setTechnique("Soft tissue"); });
+      $("mat_fix_bone_bridge_btn").addEventListener("click", function () { setTechnique("Bone bridge"); });
+      $("mat_fix_anchor_interference_btn").addEventListener("click", function () { setAnchorImplant("Interference screw"); });
+      $("mat_fix_anchor_allsuture_btn").addEventListener("click", function () { setAnchorImplant("All-suture anchor"); });
+      safe(function () {
+      document.querySelectorAll("#mat_fix_anterior_mode input[type='radio']").forEach(function (r) {
+          r.addEventListener("change", function () { applyAnteriorModeUi(); postFixTechnique(); });
+        });
+      });
+    });
+
+    safe(function () {
+      $("mat_fix_reset_drag_btn").addEventListener("click", function () {
+        [["mat_eval_ant_entry_x", offsets0.ax], ["mat_eval_ant_entry_y", offsets0.ay], ["mat_eval_post_entry_x", offsets0.px], ["mat_eval_post_entry_y", offsets0.py],
+         ["mat_fix_ant_entry_x", offsets0.ax], ["mat_fix_ant_entry_y", offsets0.ay], ["mat_fix_post_entry_x", offsets0.px], ["mat_fix_post_entry_y", offsets0.py]].forEach(function (kv) {
+          var inp = findSliderInputByWrapId(kv[0]);
+          if (inp) inp.value = String(kv[1]);
+        });
+        pushTunnelOffsetsFrom("fix", true);
+        var status = $("mat_fix_status");
+        if (status) status.textContent = "Start points reset to saved session values.";
+      });
+    });
+
+    safe(function () {
+      safe(function () {
+      $("mat_fix_save_session_btn").addEventListener("click", function () {
+          var snapshot = {};
+          document.querySelectorAll("input").forEach(function (inp, i) {
+            snapshot[inp.closest("[id]") ? inp.closest("[id]").id + ":" + i : "i" + i] =
+              inp.type === "checkbox" ? inp.checked : inp.value;
+          });
+          try { localStorage.setItem("mat_demo_session", JSON.stringify({ saved_at: new Date().toISOString(), state: snapshot })); } catch (e) {}
+          var status = $("mat_fix_status");
+          if (status) status.textContent = "Session progress saved (web demo: stored in this browser).";
+        });
+      });
     });
   }
 
@@ -538,7 +542,6 @@
     applyAnteriorModeUi();
     applyPoseLockUi();
     setFixMetricMode(readHiddenValue("mat_fix_technique_state", "Soft tissue"), readRadioValueFromWrap("mat_fix_anterior_mode", "Transtibial tunnel"));
-    fillStudy();
     fillMetrics();
   }
 
