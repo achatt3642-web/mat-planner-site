@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="MAT Planner interactive demo — explore the planning workspace on a preloaded knee MRI study: graft evaluation, graft modification, and fixation." />
+  <meta name="theme-color" content="#0B1321" />
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="48x48" href="assets/favicon-48.png" />
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
+  <title>MAT Planner — Interactive Demo</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/styles.css" />
+  <link rel="stylesheet" href="assets/demo.css" />
+</head>
+<body class="demo-body">
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header" id="site-header">
+    <div class="header-inner">
+      <a class="brand" href="index.html" aria-label="MAT Planner home">
+        <img class="brand-logo" src="assets/mat-planner-logo.png" width="1024" height="1024" alt="MAT Planner" decoding="async" />
+      </a>
+      <nav id="primary-nav" class="nav-actions" aria-label="Primary">
+        <a class="nav-link" href="index.html">Home</a>
+        <a class="nav-link" href="index.html#meniscus-transplantation">Meniscus Transplantation</a>
+        <a class="nav-link is-active" href="demo.html" aria-current="page">Demo</a>
+        <a class="nav-link" href="index.html#launch">Launch</a>
+        <details class="nav-dropdown">
+          <summary class="nav-dropdown-summary">Resources</summary>
+          <div class="nav-dropdown-panel">
+            <a href="index.html#meniscus-transplantation">Meniscus Transplantation</a>
+            <a href="index.html#download">Downloads</a>
+            <a href="demo/planning_report.pdf" download>Demo planning report (PDF)</a>
+            <a href="demo/study.json" download>Demo study summary (JSON)</a>
+          </div>
+        </details>
+        <a class="btn btn-primary nav-cta" href="index.html#download">Download</a>
+      </nav>
+      <button type="button" class="nav-toggle" id="nav-toggle" aria-expanded="false" aria-controls="primary-nav" aria-label="Open menu">
+        <span class="nav-toggle-bar" aria-hidden="true"></span>
+        <span class="nav-toggle-bar" aria-hidden="true"></span>
+        <span class="nav-toggle-bar" aria-hidden="true"></span>
+      </button>
+    </div>
+  </header>
+
+  <main id="main" class="demo-main">
+    <div class="demo-wrap">
+
+      <div class="demo-intro">
+        <h1>Planning workspace demo</h1>
+        <p>
+          This is the MAT Planner desktop workspace running on a <strong>preloaded study</strong> — the same three tabs as the application, backed by real pipeline output (nnU-Net segmentation + v11 scaffold prediction).
+          MRI upload and the case hub are desktop-only; segmentation, placement optimization, and contact metrics are computed in the desktop app, and their precomputed results are shown here.
+        </p>
+      </div>
+
+      <section class="study-banner" aria-label="Preloaded study">
+        <div class="study-banner-head">
+          <span class="badge">Preloaded study</span>
+          <span class="study-chip mono" id="study-run-id">run_20260412_173639_231786_dd7082e4</span>
+          <span class="study-status" id="study-status">Ready for planning</span>
+        </div>
+        <div class="study-facts" id="study-facts" aria-live="polite"><!-- filled by demo.js --></div>
+      </section>
+
+      <section class="demo-app" aria-label="MAT Planner workspace demo">
+        <div class="demo-titlebar">
+          <img src="assets/mat-planner-logo.png" alt="" width="30" height="30" decoding="async" />
+          <div>
+            <strong>MAT Planner</strong>
+            <span>Meniscal Allograft Transplant Planning Workspace</span>
+          </div>
+          <span class="demo-flag">Web demo</span>
+        </div>
+
+        <div class="demo-tabs" role="tablist" aria-label="Planning tabs">
+          <button class="demo-tab is-active" id="tabbtn-eval" role="tab" aria-selected="true" aria-controls="panel-eval" data-tab="eval">Graft evaluation</button>
+          <button class="demo-tab" id="tabbtn-mod" role="tab" aria-selected="false" aria-controls="panel-mod" data-tab="mod">Graft modification</button>
+          <button class="demo-tab" id="tabbtn-fix" role="tab" aria-selected="false" aria-controls="panel-fix" data-tab="fix">Fixation</button>
+        </div>
+
+        <div class="workspace" id="workspace" data-active-tab="eval">
+
+          <!-- LEFT PANELS -->
+          <aside class="ws-panel ws-left">
+            <!-- Eval left -->
+            <div class="panel-set" id="left-eval" role="tabpanel">
+              <label class="field">
+                <span class="field-label">Compartment</span>
+                <select id="eval-compartment">
+                  <option value="medial" selected>medial</option>
+                  <option value="lateral">lateral</option>
+                </select>
+              </label>
+              <div class="btn-row">
+                <button type="button" class="btn btn-outline btn-sm" id="btn-load-study">Load Active Study</button>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-optimize" title="Web demo: restores the precomputed optimized placement">Auto-optimize Placement</button>
+              </div>
+              <label class="check">
+                <input type="checkbox" id="eval-show-bones" checked />
+                <span>Show femur/tibia</span>
+              </label>
+              <details class="acc" open>
+                <summary>Tunnel entry point (X/Y)</summary>
+                <div class="pad-block">
+                  <span class="pad-title">Anterior tunnel entry point</span>
+                  <div class="entry-pad" id="pad-eval-ant" data-pair="ant" tabindex="0" role="slider" aria-label="Anterior tunnel entry offset"></div>
+                  <span class="pad-readout mono" id="readout-eval-ant">—</span>
+                </div>
+                <div class="pad-block">
+                  <span class="pad-title">Posterior tunnel entry point</span>
+                  <div class="entry-pad" id="pad-eval-post" data-pair="post" tabindex="0" role="slider" aria-label="Posterior tunnel entry offset"></div>
+                  <span class="pad-readout mono" id="readout-eval-post">—</span>
+                </div>
+              </details>
+              <div class="mini-panel" id="entry-distance-panel">
+                <span class="mini-panel-title">Entry separation</span>
+                <span class="mini-panel-value mono" id="entry-distance-value">—</span>
+                <span class="mini-panel-sub">anterior ↔ posterior tunnel entry, active compartment</span>
+              </div>
+              <p class="status-line" id="eval-status">Loading preloaded study…</p>
+            </div>
+
+            <!-- Mod left (matches app: editor is full-bleed, side panel is minimal) -->
+            <div class="panel-set is-hidden" id="left-mod" role="tabpanel">
+              <div class="mini-panel">
+                <span class="mini-panel-title">Embedded editor</span>
+                <span class="mini-panel-sub">
+                  Tab 2 hosts the Gao-style graft editing reference UI generated for this study.
+                  All editing controls live inside the editor viewport.
+                </span>
+              </div>
+              <p class="status-line">Scaffold: v11 predictor · both compartments available.</p>
+            </div>
+
+            <!-- Fixation left -->
+            <div class="panel-set is-hidden" id="left-fix" role="tabpanel">
+              <span class="panel-heading">Technique</span>
+              <div class="btn-col">
+                <button type="button" class="btn btn-primary btn-sm" id="btn-soft-tissue">Soft tissue / bone plugs</button>
+                <button type="button" class="btn btn-outline btn-sm" id="btn-bone-bridge">Bone bridge</button>
+              </div>
+              <label class="check">
+                <input type="checkbox" id="fix-show-bones" checked />
+                <span>Show femur/tibia</span>
+              </label>
+              <label class="field">
+                <span class="field-label">Scaffold opacity <span class="mono" id="fix-opacity-val">0.82</span></span>
+                <input type="range" id="fix-opacity" min="0.2" max="1" step="0.01" value="0.82" />
+              </label>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-reset-drag">Reset dragged start points</button>
+              <details class="acc" open>
+                <summary>Tunnel entry point (X/Y)</summary>
+                <div class="pad-block">
+                  <span class="pad-title">Anterior tunnel entry point</span>
+                  <div class="entry-pad" id="pad-fix-ant" data-pair="ant" tabindex="0" role="slider" aria-label="Anterior tunnel entry offset"></div>
+                  <span class="pad-readout mono" id="readout-fix-ant">—</span>
+                </div>
+                <div class="pad-block">
+                  <span class="pad-title">Posterior tunnel entry point</span>
+                  <div class="entry-pad" id="pad-fix-post" data-pair="post" tabindex="0" role="slider" aria-label="Posterior tunnel entry offset"></div>
+                  <span class="pad-readout mono" id="readout-fix-post">—</span>
+                </div>
+              </details>
+              <p class="hint">Drag workflow: move <span class="mono">A</span> / <span class="mono">P</span> start points on the pads — entry markers update in the 3D workspace in real time.</p>
+              <p class="status-line" id="fix-status">Fixation session restored from saved study.</p>
+            </div>
+          </aside>
+
+          <!-- CENTER -->
+          <section class="ws-center">
+            <div class="ws-center-head">
+              <h2>3D Meniscus Workspace</h2>
+              <p class="mode-line mono" id="mode-line">Mode: Evaluation · precomputed run · axis X=ML, Y=AP, Z=SI</p>
+            </div>
+            <div class="viewer-stack">
+              <div class="viewer-host" id="scene-host">
+                <div class="viewer-loading" id="scene-loading">Loading 3D scene (~20 MB)…</div>
+                <iframe id="scene-frame" title="3D planning scene" src="demo/knee_scene.html" loading="eager"></iframe>
+              </div>
+              <div class="viewer-host is-hidden" id="editor-host">
+                <div class="viewer-loading is-hidden" id="editor-loading">Loading graft editor…</div>
+                <iframe id="editor-frame" title="Graft modification editor" data-src="demo/tab2_editor_dark.html"></iframe>
+              </div>
+            </div>
+            <div class="metrics-strip" id="metrics-strip"><!-- filled by demo.js --></div>
+          </section>
+
+          <!-- RIGHT PANELS -->
+          <aside class="ws-panel ws-right">
+            <!-- Eval right -->
+            <div class="panel-set" id="right-eval" role="tabpanel">
+              <span class="panel-heading">Meniscus position</span>
+              <div class="slider-list" id="pose-sliders">
+                <label class="field"><span class="field-label">AP shift (mm) <span class="mono" data-val="ap"></span></span>
+                  <input type="range" data-pose="ap" min="-12" max="12" step="0.1" value="0" /></label>
+                <label class="field"><span class="field-label">ML shift (mm) <span class="mono" data-val="ml"></span></span>
+                  <input type="range" data-pose="ml" min="-12" max="12" step="0.1" value="0" /></label>
+                <label class="field"><span class="field-label">SI shift (mm) <span class="mono" data-val="si"></span></span>
+                  <input type="range" data-pose="si" min="-8" max="8" step="0.1" value="0" /></label>
+                <label class="field"><span class="field-label">Rotation x (deg) <span class="mono" data-val="rx"></span></span>
+                  <input type="range" data-pose="rx" min="-30" max="30" step="0.25" value="0" /></label>
+                <label class="field"><span class="field-label">Rotation y (deg) <span class="mono" data-val="ry"></span></span>
+                  <input type="range" data-pose="ry" min="-30" max="30" step="0.25" value="0" /></label>
+                <label class="field"><span class="field-label">Rotation z (deg) <span class="mono" data-val="rz"></span></span>
+                  <input type="range" data-pose="rz" min="-30" max="30" step="0.25" value="0" /></label>
+              </div>
+              <label class="field"><span class="field-label">Graft opacity <span class="mono" id="eval-opacity-val">0.82</span></span>
+                <input type="range" id="eval-opacity" min="0.2" max="1" step="0.01" value="0.82" /></label>
+              <label class="field"><span class="field-label">Contact threshold (mm) <span class="mono" id="contact-threshold-val">2.0</span></span>
+                <input type="range" id="contact-threshold" min="0.5" max="5" step="0.1" value="2" /></label>
+              <p class="hint">Contact maps recompute in the desktop app; the scene shows the study’s precomputed evaluation.</p>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-lock-pose">Lock meniscus / root position</button>
+            </div>
+
+            <!-- Mod right -->
+            <div class="panel-set is-hidden" id="right-mod" role="tabpanel">
+              <span class="panel-heading">View mode</span>
+              <p class="hint">The embedded editor provides exact / overlay / edited views, sizing controls, and AP labels — identical to the desktop Tab 2.</p>
+              <div class="mini-panel">
+                <span class="mini-panel-title">Scaffold source</span>
+                <span class="mini-panel-value mono" id="mod-scaffold-version">v11</span>
+                <span class="mini-panel-sub">two-stage predictor · locked revision from saved study</span>
+              </div>
+            </div>
+
+            <!-- Fixation right -->
+            <div class="panel-set is-hidden" id="right-fix" role="tabpanel">
+              <div id="fix-root-group">
+                <span class="panel-heading">Root fixation options</span>
+                <fieldset class="radio-group">
+                  <legend>Anterior root</legend>
+                  <label class="radio"><input type="radio" name="ant-root" value="Transtibial tunnel" /> <span>Transtibial tunnel</span></label>
+                  <label class="radio"><input type="radio" name="ant-root" value="Mini-open anchor" /> <span>Mini-open anchor</span></label>
+                </fieldset>
+                <fieldset class="radio-group">
+                  <legend>Posterior root</legend>
+                  <label class="radio"><input type="radio" name="post-root" value="Transtibial tunnel" checked /> <span>Transtibial tunnel</span></label>
+                </fieldset>
+                <div class="kv-list" id="fix-detail-list"><!-- filled by demo.js --></div>
+              </div>
+              <div id="fix-bridge-group" class="is-hidden">
+                <span class="panel-heading">Bone bridge slot options</span>
+                <label class="field"><span class="field-label">Slot length adjust (mm) <span class="mono" id="bridge-length-val">0.0</span></span>
+                  <input type="range" id="bridge-length" min="-20" max="20" step="0.5" value="0" /></label>
+                <label class="field"><span class="field-label">Slot depth (mm) <span class="mono" id="bridge-depth-val">7.0</span></span>
+                  <input type="range" id="bridge-depth" min="1" max="12" step="0.2" value="7" /></label>
+                <div class="kv-list" id="bridge-detail-list"><!-- filled by demo.js --></div>
+              </div>
+              <div class="mini-panel">
+                <span class="mini-panel-title">Fixation metrics</span>
+                <div class="kv-list" id="fix-metrics-list"><!-- filled by demo.js --></div>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <section class="demo-downloads" aria-label="Demo artifacts">
+        <h2>Planning artifacts from this study</h2>
+        <p>Generated by the desktop pipeline for the preloaded case.</p>
+        <div class="btn-row">
+          <a class="btn btn-primary btn-inline" href="demo/planning_report.pdf" download>Planning report (PDF)</a>
+          <a class="btn btn-outline btn-inline" href="demo/study.json" download>Study summary (JSON)</a>
+        </div>
+      </section>
+
+      <aside class="notice" role="note">
+        <strong>Research notice</strong>
+        This demo runs on de-identified research data and is for research and education only. It is not validated for clinical care. To plan on your own studies, use the desktop application — MRI data never leaves your machine.
+      </aside>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <p>
+        Built for local execution. No cloud upload required for MRI data.
+        <a href="https://mat-planner.org">mat-planner.org</a>
+      </p>
+    </div>
+  </footer>
+
+  <script src="assets/app.js" defer></script>
+  <script src="assets/demo.js" defer></script>
+</body>
+</html>

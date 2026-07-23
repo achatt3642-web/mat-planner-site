@@ -1,0 +1,173 @@
+{
+ "run_id": "run_20260412_173639_231786_dd7082e4",
+ "side": "left",
+ "source_kind": "dicom",
+ "session_date": "2026-04-12 17:40",
+ "mri_source_label": "mat_series_fp5b4_x0",
+ "status": "Ready for planning",
+ "demographics": {
+  "BMI": 31.0,
+  "age": 62.0,
+  "height": 156.5,
+  "sex": "F",
+  "weight": 75.4
+ },
+ "predictions_mm": {
+  "lateral_length_mm": 62.430477142333984,
+  "lateral_width_mm": 8.19361686706543,
+  "medial_length_mm": 60.640899658203125,
+  "medial_width_mm": 8.598501205444336
+ },
+ "uncertainty_mm": {
+  "lateral_length_mm": 1.1030304714621018,
+  "lateral_width_mm": 0.7452118719467492,
+  "medial_length_mm": 1.1767191304007965,
+  "medial_width_mm": 0.7412835906382111
+ },
+ "tibia_span_before_mm": 64.53125175833702,
+ "tibia_span_after_mm": 64.53125175833702,
+ "scaffold_predictor_version": "v11",
+ "selected_segmentation_model": "aagatti_nnunet_knee_3d_fullres",
+ "side_inference_method": "dicom_SeriesDescription",
+ "stage_status": {
+  "centerline_horns": {
+   "error": "",
+   "ok": true,
+   "skipped": true,
+   "warning": "No meniscus mask labels in upload; using tibia-geometry fallback."
+  },
+  "meniscus_predictor": {
+   "error": "",
+   "ok": true,
+   "skipped": false,
+   "warning": ""
+  },
+  "model_registry": {
+   "error": "",
+   "ok": true,
+   "skipped": false,
+   "warning": ""
+  },
+  "report_export": {
+   "error": "",
+   "ok": true,
+   "skipped": false,
+   "warning": ""
+  },
+  "scaffold_predictor": {
+   "error": "",
+   "ok": true,
+   "skipped": false,
+   "warning": ""
+  },
+  "scene_export": {
+   "error": "",
+   "ok": true,
+   "skipped": false,
+   "warning": ""
+  },
+  "segmentation": {
+   "error": "",
+   "ok": true,
+   "skipped": false,
+   "warning": ""
+  },
+  "stage_state_persist": {
+   "error": "",
+   "ok": true,
+   "skipped": false,
+   "warning": ""
+  },
+  "tibia_shaft_extension": {
+   "error": "",
+   "ok": true,
+   "skipped": true,
+   "warning": ""
+  }
+ },
+ "eval_pose": {
+  "ap_shift_mm": -4.5,
+  "ml_shift_mm": 0.0,
+  "rotation_about_si_deg": 10.0,
+  "rotation_x_deg": -2.0,
+  "rotation_y_deg": -6.5,
+  "rotation_z_deg": 10.0,
+  "si_shift_mm": 1.5
+ },
+ "locked_eval_pose": {
+  "ap_shift_mm": -4.5,
+  "ml_shift_mm": 0.0,
+  "rotation_about_si_deg": 10.0,
+  "rotation_x_deg": -2.0,
+  "rotation_y_deg": -6.5,
+  "rotation_z_deg": 10.0,
+  "si_shift_mm": 1.5
+ },
+ "pose_lock_active": true,
+ "planner_active_compartment": "medial",
+ "tunnel_entry_offsets_mm": {
+  "anterior_x_mm": -3.5,
+  "anterior_y_mm": -2.0,
+  "posterior_x_mm": -4.5,
+  "posterior_y_mm": -0.5
+ },
+ "fixation_session_state": {
+  "anchor_diameter_mm": 2.6,
+  "anchor_implant": "All-suture anchor",
+  "anchor_length_mm": 20.0,
+  "ant_start_ap_shift_mm": 0.0,
+  "ant_start_ml_shift_mm": 0.0,
+  "ant_start_si_shift_mm": 0.0,
+  "ant_tunnel_angle_deg": 28.0,
+  "ant_tunnel_diameter_mm": 6.0,
+  "ant_tunnel_length_mm": 32.0,
+  "anterior_mode": "Mini-open anchor",
+  "bridge_ap_shift_mm": 0.0,
+  "bridge_depth_mm": 7.0,
+  "bridge_length_adjust_mm": 0.0,
+  "bridge_ml_shift_mm": 0.0,
+  "bridge_posterior_length_adjust_mm": 0.0,
+  "bridge_si_shift_mm": 0.0,
+  "bridge_slot_angle_deg": 0.0,
+  "bridge_width_mm": 8.0,
+  "post_start_ap_shift_mm": 0.0,
+  "post_start_ml_shift_mm": 0.0,
+  "post_start_si_shift_mm": 0.0,
+  "post_tunnel_angle_deg": 30.0,
+  "post_tunnel_diameter_mm": 6.0,
+  "post_tunnel_length_mm": 34.0,
+  "show_femur_bone": true,
+  "show_tibia_bone": true,
+  "technique": "Soft tissue"
+ },
+ "horns_xyz_mm": {
+  "lateral": {
+   "anterior_xyz_mm": [
+    -80.7802963256836,
+    -9.215998649597168,
+    1.7681492567062378
+   ],
+   "confidence": 1.0,
+   "method": "v11_two_stage",
+   "posterior_xyz_mm": [
+    -85.42082214355469,
+    4.302345275878906,
+    -3.7768030166625977
+   ]
+  },
+  "medial": {
+   "anterior_xyz_mm": [
+    -62.181724548339844,
+    -7.008832931518555,
+    -2.8274574279785156
+   ],
+   "confidence": 1.0,
+   "method": "v11_two_stage",
+   "posterior_xyz_mm": [
+    -66.52835845947266,
+    23.800636291503906,
+    -6.624401569366455
+   ]
+  }
+ }
+}
