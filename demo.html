@@ -53,8 +53,8 @@
       <div class="demo-intro">
         <h1>Planning workspace demo</h1>
         <p>
-          This is the MAT Planner desktop workspace running on a <strong>preloaded study</strong> — the same three tabs as the application, backed by real pipeline output (nnU-Net segmentation + v11 scaffold prediction).
-          MRI upload and the case hub are desktop-only; segmentation, placement optimization, and contact metrics are computed in the desktop app, and their precomputed results are shown here.
+          This is the MAT Planner desktop workspace running on a <strong>preloaded study</strong> — the same three tabs as the application, each centered on <strong>Viewer V2</strong> (the app's three.js planning viewport), backed by real pipeline output (nnU-Net segmentation + v11 scaffold prediction).
+          The live V2 API is replaced by a static snapshot of this study, so pose changes re-pose the scaffold with a rigid transform in your browser. MRI upload and the case hub are desktop-only, and segmentation, placement optimization, and contact recomputation still run in the desktop app.
         </p>
       </div>
 
@@ -148,10 +148,6 @@
                 <input type="checkbox" id="fix-show-bones" checked />
                 <span>Show femur/tibia</span>
               </label>
-              <label class="field">
-                <span class="field-label">Scaffold opacity <span class="mono" id="fix-opacity-val">0.82</span></span>
-                <input type="range" id="fix-opacity" min="0.2" max="1" step="0.01" value="0.82" />
-              </label>
               <button type="button" class="btn btn-outline btn-sm" id="btn-reset-drag">Reset dragged start points</button>
               <details class="acc" open>
                 <summary>Tunnel entry point (X/Y)</summary>
@@ -175,16 +171,23 @@
           <section class="ws-center">
             <div class="ws-center-head">
               <h2>3D Meniscus Workspace</h2>
-              <p class="mode-line mono" id="mode-line">Mode: Evaluation · precomputed run · axis X=ML, Y=AP, Z=SI</p>
+              <p class="mode-line mono" id="mode-line">Mode: Evaluation · Viewer V2 · API static demo snapshot · axis X=ML, Y=AP, Z=SI</p>
             </div>
             <div class="viewer-stack">
-              <div class="viewer-host" id="scene-host">
-                <div class="viewer-loading" id="scene-loading">Loading 3D scene (~20 MB)…</div>
-                <iframe id="scene-frame" title="3D planning scene" src="demo/knee_scene.html" loading="eager"></iframe>
+              <div class="viewer-host" id="host-eval">
+                <div class="viewer-loading" id="loading-eval">Starting Viewer V2 (evaluation)…</div>
+                <iframe id="frame-eval" title="Viewer V2 — evaluation"
+                  src="demo/v2/viewer.html?api=&run_id=run_20260412_173639_231786_dd7082e4&mode=eval&scene_token=lockrev-0&embedded=1"
+                  loading="eager"></iframe>
               </div>
-              <div class="viewer-host is-hidden" id="editor-host">
-                <div class="viewer-loading is-hidden" id="editor-loading">Loading graft editor…</div>
+              <div class="viewer-host is-hidden" id="host-mod">
+                <div class="viewer-loading is-hidden" id="loading-mod">Loading graft editor…</div>
                 <iframe id="editor-frame" title="Graft modification editor" data-src="demo/tab2_editor_dark.html"></iframe>
+              </div>
+              <div class="viewer-host is-hidden" id="host-fix">
+                <div class="viewer-loading is-hidden" id="loading-fix">Starting Viewer V2 (fixation)…</div>
+                <iframe id="frame-fix" title="Viewer V2 — fixation"
+                  data-src="demo/v2/viewer.html?api=&run_id=run_20260412_173639_231786_dd7082e4&mode=fix&scene_token=lockrev-0&embedded=1"></iframe>
               </div>
             </div>
             <div class="metrics-strip" id="metrics-strip"><!-- filled by demo.js --></div>
@@ -209,11 +212,7 @@
                 <label class="field"><span class="field-label">Rotation z (deg) <span class="mono" data-val="rz"></span></span>
                   <input type="range" data-pose="rz" min="-30" max="30" step="0.25" value="0" /></label>
               </div>
-              <label class="field"><span class="field-label">Graft opacity <span class="mono" id="eval-opacity-val">0.82</span></span>
-                <input type="range" id="eval-opacity" min="0.2" max="1" step="0.01" value="0.82" /></label>
-              <label class="field"><span class="field-label">Contact threshold (mm) <span class="mono" id="contact-threshold-val">2.0</span></span>
-                <input type="range" id="contact-threshold" min="0.5" max="5" step="0.1" value="2" /></label>
-              <p class="hint">Contact maps recompute in the desktop app; the scene shows the study’s precomputed evaluation.</p>
+              <p class="hint">Slider changes stream to Viewer V2 exactly like the desktop app (pose bridge → debounced preview). In this web demo the preview is a client-side rigid re-pose; contact maps recompute in the desktop app. Layer toggles and camera tools live inside the viewer.</p>
               <button type="button" class="btn btn-outline btn-sm" id="btn-lock-pose">Lock meniscus / root position</button>
             </div>
 
@@ -266,6 +265,7 @@
         <div class="btn-row">
           <a class="btn btn-primary btn-inline" href="demo/planning_report.pdf" download>Planning report (PDF)</a>
           <a class="btn btn-outline btn-inline" href="demo/study.json" download>Study summary (JSON)</a>
+          <a class="btn btn-outline btn-inline" href="demo/knee_scene.html" target="_blank" rel="noopener">Legacy Plotly scene export</a>
         </div>
       </section>
 
