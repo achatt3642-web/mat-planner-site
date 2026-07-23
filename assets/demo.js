@@ -154,7 +154,10 @@
       if (!wrap) return;
       wrap.addEventListener("input", function () {
         if (boneVisTimers[mode]) clearTimeout(boneVisTimers[mode]);
-        boneVisTimers[mode] = setTimeout(function () { pushBoneVisibilityToViewer(mode); }, 20);
+        boneVisTimers[mode] = setTimeout(function () {
+          pushBoneVisibilityToViewer(mode);
+          if (mode === "fix") postFixTechnique();
+        }, 20);
       }, true);
     });
   }
@@ -277,10 +280,23 @@
     btn.classList.toggle("app-btn-secondary", !primary);
   }
   function postFixTechnique() {
+    // Full payload port of the app's pushFixTechniqueToViewer (app_gradio.py):
+    // anterior_mode + anchor implant/socket drive the viewer's anchor-socket
+    // rendering vs transtibial tunnel markers.
     postMessageToViewer("fix", "mat_v2_fix_technique_set", {
       technique: readHiddenValue("mat_fix_technique_state", "Soft tissue"),
+      anterior_mode: readRadioValueFromWrap("mat_fix_anterior_mode", "Transtibial tunnel"),
+      anchor_implant_type: readHiddenValue("mat_fix_anchor_implant_state", "Interference screw"),
+      show_femur_bone: readCheckboxValueFromWrap("mat_fix_show_femur", true),
+      show_tibia_bone: readCheckboxValueFromWrap("mat_fix_show_tibia", true),
+      show_contralateral_meniscus: readCheckboxValueFromWrap("mat_fix_show_contralateral_meniscus", false),
+      anchor_socket_depth_mm: readSliderValueFromWrap("mat_fix_anchor_socket_len", 22.0),
+      anchor_socket_diameter_mm: readSliderValueFromWrap("mat_fix_anchor_socket_diam", 4.75),
       bridge_depth_mm: readSliderValueFromWrap("mat_fix_bridge_depth", 7.0),
       bridge_length_adjust_mm: readSliderValueFromWrap("mat_fix_bridge_length", 0.0),
+      bridge_posterior_length_adjust_mm: readSliderValueFromWrap("mat_fix_bridge_length_post", 0.0),
+      bridge_slot_angle_deg: readSliderValueFromWrap("mat_fix_bridge_angle", 0.0),
+      bridge_si_shift_mm: readSliderValueFromWrap("mat_fix_bridge_si_shift", 0.0),
       client_ts: Date.now()
     });
   }
@@ -311,6 +327,7 @@
     var diaV = isScrew ? 4.75 : 2.6;
     setGSlider("mat_fix_anchor_socket_len", lenV);
     setGSlider("mat_fix_anchor_socket_diam", diaV);
+    postFixTechnique();
   }
   function applyAnteriorModeUi() {
     var mode = readRadioValueFromWrap("mat_fix_anterior_mode", "Transtibial tunnel");
@@ -334,7 +351,7 @@
       range.addEventListener("input", function () { num.value = range.value; });
       num.addEventListener("input", function () { range.value = num.value; });
     });
-    ["mat_fix_bridge_length", "mat_fix_bridge_length_post", "mat_fix_bridge_angle", "mat_fix_bridge_si_shift", "mat_fix_bridge_depth"].forEach(function (id) {
+    ["mat_fix_bridge_length", "mat_fix_bridge_length_post", "mat_fix_bridge_angle", "mat_fix_bridge_si_shift", "mat_fix_bridge_depth", "mat_fix_anchor_socket_len", "mat_fix_anchor_socket_diam"].forEach(function (id) {
       var wrap = $(id);
       if (wrap) wrap.addEventListener("input", function () { postFixTechnique(); }, true);
     });
