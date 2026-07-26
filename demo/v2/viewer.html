@@ -476,7 +476,7 @@
 
     function loadBoot(comp) {
       if (st.boot[comp]) return Promise.resolve(st.boot[comp]);
-      return origFetch("bootstrap_" + comp + ".json").then(function (r) { return r.json(); }).then(function (j) {
+      return origFetch("bootstrap_" + comp + ".json", { cache: "no-cache" }).then(function (r) { return r.json(); }).then(function (j) {
         st.boot[comp] = j;
         return j;
       });
@@ -549,7 +549,14 @@
       return loadScaffold(st.comp).then(function (S) {
         var R = rigid(S, (body && body.pose_state) || {});
         var v2 = R.tf(S.verts), c2 = R.tf(S.cl);
-        var rootA = R.tfPt(S.rootA), rootP = R.tfPt(S.rootP);
+        // Root endpoints come from the posed centerline's two ends (matches the
+        // live server: verified identical for this study), NOT the bootstrap
+        // landmarks, which can sit several mm away (tibia-geometry fallback).
+        var e0 = [c2[0], c2[1], c2[2]];
+        var n3 = (S.nC - 1) * 3;
+        var e1 = [c2[n3], c2[n3 + 1], c2[n3 + 2]];
+        var rootA = e0[1] >= e1[1] ? e0 : e1; // anterior = greater world Y (AP contract)
+        var rootP = rootA === e0 ? e1 : e0;
         st.lastRoots = [rootA, rootP];
         return Promise.all([
           buildNpz({ vertices_world_mm: { data: v2, descr: "<f4", shape: [S.nV, 3] }, faces: { data: S.faces, descr: "<i4", shape: [S.nF, 3] } }),

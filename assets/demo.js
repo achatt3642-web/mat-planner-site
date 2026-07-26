@@ -115,6 +115,9 @@
     pushBoneVisibilityToViewer(mode);
     if (mode === "fix") {
       postFixTechnique();
+      // Pose sync (app parity: only the fixation viewer, and only under pose
+      // lock). The preview response carries centerline-derived root endpoints,
+      // which places the tunnel opening rings at the graft's true root ends.
       if (isEvalPoseLockEnabled()) pushEvalPoseFromLeftSliders(true);
     }
   }
