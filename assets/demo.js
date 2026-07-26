@@ -87,6 +87,38 @@
     } catch (e) { return false; }
   }
 
+  // Poll the viewer's own status line until its scene is settled, then run cb.
+  // Replaces load-event timing: works whether the iframe finished loading before
+  // or after our script ran, and regardless of how long bootstrap/mesh fetches take.
+  var SETTLED_RE = /Auto init complete|Meshes loaded|Preview OK|Bootstrap OK/;
+  function whenViewerSettled(mode, cb) {
+    var tries = 0;
+    var timer = setInterval(function () {
+      tries += 1;
+      if (tries > 240) { clearInterval(timer); return; } // ~72s cap
+      try {
+        var frame = mode === "fix" ? $("frame-fix") : $("frame-eval");
+        var doc = frame && frame.contentDocument;
+        var st = doc && doc.getElementById("status");
+        if (st && SETTLED_RE.test(String(st.textContent || ""))) {
+          clearInterval(timer);
+          cb();
+          setTimeout(cb, 1500); // idempotent re-push, belt and braces
+        }
+      } catch (e) {}
+    }, 300);
+  }
+
+  function pushInitialViewerState(mode) {
+    pushTunnelOffsetsFrom(mode === "fix" ? "fix" : "eval", true);
+    boneVisKeys[mode] = "";
+    pushBoneVisibilityToViewer(mode);
+    if (mode === "fix") {
+      postFixTechnique();
+      if (isEvalPoseLockEnabled()) pushEvalPoseFromLeftSliders(true);
+    }
+  }
+
   function pushEvalPoseFromLeftSliders(force) {
     if (!force && isEvalPoseLockEnabled()) return;
     var payload = {
@@ -372,6 +404,10 @@
         fr.contentWindow.__matDemoLoadOnce = true; // shim clicks "Load meshes" after bootstrap
         var b = doc.getElementById("btnBootstrap");
         if (b) b.click();
+        var mode = id === "frame-fix" ? "fix" : "eval";
+        setTimeout(function () {
+          whenViewerSettled(mode, function () { pushInitialViewerState(mode); });
+        }, 400);
       } catch (e) {}
     });
   }
@@ -406,17 +442,13 @@
       $("loading-fix").classList.remove("is-hidden");
       ff.addEventListener("load", function () {
         $("loading-fix").classList.add("is-hidden");
-        setTimeout(function () {
-          var comp = $("mat_eval_compartment").value;
-          if (comp !== "medial") switchViewerCompartment(comp);
-          pushTunnelOffsetsFrom("fix", true);
-          postFixTechnique();
-          boneVisKeys.fix = "";
-          pushBoneVisibilityToViewer("fix");
-          if (isEvalPoseLockEnabled()) pushEvalPoseFromLeftSliders(true);
-        }, 1100);
       }, { once: true });
       ff.src = ff.getAttribute("data-src");
+      whenViewerSettled("fix", function () {
+        var comp = $("mat_eval_compartment").value;
+        if (comp !== "medial") switchViewerCompartment(comp);
+        pushInitialViewerState("fix");
+      });
     }
   }
 
@@ -431,13 +463,7 @@
     });
 
     safe(function () {
-      $("frame-eval").addEventListener("load", function () {
-        setTimeout(function () {
-          pushTunnelOffsetsFrom("eval", true);
-          boneVisKeys.eval = "";
-          pushBoneVisibilityToViewer("eval");
-        }, 1100);
-      }, { once: true });
+      whenViewerSettled("eval", function () { pushInitialViewerState("eval"); });
     });
 
     safe(function () {
