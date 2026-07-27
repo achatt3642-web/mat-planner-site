@@ -592,10 +592,27 @@
       }
       if (url.indexOf("/scene/bootstrap") >= 0) {
         st.comp = String(body.compartment || "medial");
-        return loadBoot(st.comp).then(function (bj) {
+        return Promise.all([loadBoot(st.comp), loadScaffold(st.comp)]).then(function (r) {
+          var bj = JSON.parse(JSON.stringify(r[0]));
+          var S = r[1];
           st.rev = Number(bj.data && bj.data.scene_revision) || 1;
-          var lm = (bj.data && bj.data.landmarks) || {};
-          st.lastRoots = [lm.anterior_root_xyz_mm || null, lm.posterior_root_xyz_mm || null];
+          // Anchor the tunnel opening markers to the graft's true root endpoints
+          // (the scaffold centerline's two ends), NOT the bootstrap landmarks —
+          // which for studies segmented without a meniscus mask come from a
+          // tibia-geometry fallback and sit several mm off the graft. The viewer
+          // builds the openings as rootEndpoint + 1mm(posterior/anterior) + 1mm
+          // side at the shared cartilage-floor Z, so anchoring to the real root
+          // ends puts the light-blue circles back on the scaffold. Ordered by the
+          // AP contract: anterior = greater world Y.
+          var e0 = [S.cl[0], S.cl[1], S.cl[2]];
+          var n3 = (S.nC - 1) * 3;
+          var e1 = [S.cl[n3], S.cl[n3 + 1], S.cl[n3 + 2]];
+          var antRoot = e0[1] >= e1[1] ? e0 : e1;
+          var postRoot = antRoot === e0 ? e1 : e0;
+          bj.data.landmarks = bj.data.landmarks || {};
+          bj.data.landmarks.anterior_root_xyz_mm = antRoot;
+          bj.data.landmarks.posterior_root_xyz_mm = postRoot;
+          st.lastRoots = [antRoot, postRoot];
           if (window.__matDemoLoadOnce) {
             window.__matDemoLoadOnce = false;
             setTimeout(function () {
