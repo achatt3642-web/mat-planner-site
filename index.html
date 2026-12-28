@@ -3,40 +3,27 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="description" content="MAT Planner — research desktop tool for meniscal allograft planning from knee MRI. Download for macOS and Windows." />
+  <meta name="description" content="Explore a V16 meniscus prediction on an MRI-derived knee model. Try graft positioning, shape editing and fixation in the MAT Planner research demo." />
   <meta name="theme-color" content="#0B1321" />
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png" />
   <link rel="icon" type="image/png" sizes="48x48" href="assets/favicon-48.png" />
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
-  <title>MAT Planner — Download</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="assets/styles.css" />
+  <title>MAT Planner | Meniscal allograft planning</title>
+  <link rel="stylesheet" href="assets/styles.css?v=9" />
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
 
   <header class="site-header" id="site-header">
     <div class="header-inner">
-      <a class="brand" href="#" aria-label="MAT Planner home">
-        <img class="brand-logo" src="assets/mat-planner-logo.png" width="1024" height="1024" alt="MAT Planner" decoding="async" />
+      <a class="brand" href="#main" aria-label="MAT Planner home">
+        <img class="brand-logo" src="assets/mat-planner-logo.png" width="1024" height="1024" alt="" decoding="async" />
+        <span>MAT Planner</span>
       </a>
       <nav id="primary-nav" class="nav-actions" aria-label="Primary">
-        <a class="nav-link" href="#">Home</a>
-        <a class="nav-link" href="#meniscus-transplantation">Meniscus Transplantation</a>
-        <a class="nav-link" href="demo.html">Demo</a>
-        <a class="nav-link" href="#launch">Launch</a>
-        <details class="nav-dropdown">
-          <summary class="nav-dropdown-summary">Resources</summary>
-          <div class="nav-dropdown-panel">
-            <a href="#meniscus-transplantation">Meniscus Transplantation</a>
-            <a href="demo.html">Interactive demo (preloaded study)</a>
-            <a href="#download">Downloads</a>
-            <a href="#" class="download-stub">Model registry (JSON)</a>
-          </div>
-        </details>
-        <a class="btn btn-primary nav-cta" href="#download">Download</a>
+        <a class="nav-link" href="#workflow">Planning workflow</a>
+        <a class="nav-link" href="#meniscus-transplantation">Meniscal transplantation</a>
+        <a class="btn btn-primary nav-cta" href="demo.html">Open demo</a>
       </nav>
       <button type="button" class="nav-toggle" id="nav-toggle" aria-expanded="false" aria-controls="primary-nav" aria-label="Open menu">
         <span class="nav-toggle-bar" aria-hidden="true"></span>
@@ -49,13 +36,40 @@
   <main id="main">
     <div class="content-wrap">
       <section class="hero" aria-labelledby="hero-title">
+        <p class="hero-eyebrow">Meniscal allograft transplantation</p>
         <h1 id="hero-title">MAT Planner</h1>
         <p class="hero-tagline">
-          Research desktop software for meniscal allograft planning from knee MRI — graft editing, tunnel and trough targets, and local reporting.
+          Explore a predicted meniscus in 3D on an MRI-derived knee model. Adjust the graft and compare fixation techniques in a preloaded research case.
         </p>
         <div class="hero-cta">
-          <a class="btn btn-primary" href="#download">Learn more</a>
-          <a class="btn btn-outline download-stub" href="#">Download package</a>
+          <a class="btn btn-primary" href="demo.html">Open interactive demo</a>
+          <a class="btn btn-outline" href="#workflow">Explore the workflow</a>
+        </div>
+        <p class="hero-note">Research demonstration only. This software has not been validated for clinical use.</p>
+      </section>
+
+      <hr class="section-rule" aria-hidden="true" />
+
+      <section id="workflow" class="section" aria-labelledby="workflow-title">
+        <div class="section-head">
+          <h2 id="workflow-title">Planning workflow</h2>
+        </div>
+        <div class="workflow-grid">
+          <article class="workflow-card">
+            <span class="badge">01</span>
+            <h3>Evaluate the graft</h3>
+            <p>Switch between the medial and lateral compartments. Toggle bone and cartilage to see how the V16 prediction sits on the tibial plateau.</p>
+          </article>
+          <article class="workflow-card">
+            <span class="badge">02</span>
+            <h3>Modify the shape</h3>
+            <p>Inspect the graft centerline and change the shape of each horn. Watch how those edits affect the root positions.</p>
+          </article>
+          <article class="workflow-card">
+            <span class="badge">03</span>
+            <h3>Explore fixation</h3>
+            <p>Move tunnel start points, adjust an anterior anchor or preview a bone bridge. Compare the resulting estimates in the 3D view.</p>
+          </article>
         </div>
       </section>
 
@@ -63,10 +77,7 @@
 
       <section id="meniscus-transplantation" class="section" aria-labelledby="mt-title">
         <div class="section-head">
-          <h2 id="mt-title">What is Meniscal Transplantation Surgery?</h2>
-          <p>
-            A concise overview of why the procedure is considered, how grafts are typically used, and what “technique” means in this setting — in the spirit of clear, specialty-focused patient education.
-          </p>
+          <h2 id="mt-title">What is meniscal transplantation?</h2>
         </div>
         <div class="edu-body">
           <h3>Why it is done</h3>
@@ -79,7 +90,7 @@
 
           <hr class="edu-rule" aria-hidden="true" />
 
-          <h3>What the procedure involves — in broad terms</h3>
+          <h3>What the procedure involves</h3>
           <p>
             Transplantation uses <strong>donor (allograft) meniscus tissue</strong> that has been screened and processed according to established tissue-banking standards. The graft is matched to the patient’s knee as closely as practical for size and side (medial or lateral). The operation is performed in the operating room, often with arthroscopic assistance, and requires careful preparation of the recipient bed so the graft can be secured and heal in a stable position.
           </p>
@@ -87,19 +98,19 @@
           <hr class="edu-rule" aria-hidden="true" />
 
           <h3>Basic technical concepts</h3>
-          <p>Surgical plans vary by surgeon and patient anatomy, but most techniques address the same essentials:</p>
+          <p>The surgical plan depends on the patient’s anatomy and the surgeon’s technique.</p>
           <ul class="edu-list">
             <li><strong>Graft selection and sizing</strong> — Imaging (commonly radiographs and MRI) guides width, length, and bone-block dimensions when bone is used, so the graft fits the patient’s tibial plateau and meniscal bed.</li>
             <li><strong>Exposure and bed preparation</strong> — The native rim or prior meniscal tissue is prepared to accept the graft and to promote healing.</li>
             <li><strong>Fixation</strong> — The allograft may be secured with sutures alone or with combinations of sutures and bone fixation (for example bone plugs, bridges, or tunnel fixation), depending on the technique.</li>
-            <li><strong>Associated procedures</strong> — Some patients require concurrent treatment of malalignment, instability, or cartilage lesions; those choices are individualized.</li>
+            <li><strong>Associated procedures</strong> — Some patients require concurrent treatment of malalignment, instability, or cartilage lesions.</li>
           </ul>
 
           <hr class="edu-rule" aria-hidden="true" />
 
           <h3>Recovery and rehabilitation</h3>
           <p>
-            Rehabilitation is typically phased: early protection and range-of-motion progression, followed by gradual strengthening and return to higher-demand activities under supervision. Timelines differ by protocol, graft side, and what else was done at surgery. Close follow-up with your surgical team is essential.
+            Rehabilitation typically starts with protection and range-of-motion exercises, followed by gradual strengthening and return to higher-demand activities under supervision. Timelines differ by protocol, graft side, and what else was done at surgery. Close follow-up with your surgical team is essential.
           </p>
 
           <p class="edu-disclaimer">
@@ -110,67 +121,18 @@
 
       <hr class="section-rule" aria-hidden="true" />
 
-      <section id="download" class="section" aria-labelledby="download-title">
-        <div class="section-head">
-          <h2 id="download-title">Download</h2>
-          <p>The archive includes a versioned model registry for reproducibility.</p>
-        </div>
-        <div class="download-grid">
-          <article class="download-card featured">
-            <span class="badge">Recommended</span>
-            <h3>MAT Planner package</h3>
-            <p>ZIP with macOS and Windows launch scripts and dependency list.</p>
-            <a class="btn btn-primary btn-inline download-stub" href="#">Download .zip</a>
-          </article>
-          <article class="download-card">
-            <h3>Model registry only</h3>
-            <p>Artifact and version inventory if you already have the application code.</p>
-            <a class="btn btn-outline btn-inline download-stub" href="#">Download .json</a>
-          </article>
-        </div>
-      </section>
-
-      <hr class="section-rule" aria-hidden="true" />
-
-      <section id="launch" class="section" aria-labelledby="launch-title">
-        <div class="section-head">
-          <h2 id="launch-title">Local launch</h2>
-          <p>After you unzip the download.</p>
-        </div>
-        <div class="launch-block">
-          <h3>Quick start</h3>
-          <div class="code-block">
-            <label for="code-launch">Launch scripts</label>
-            <pre class="code" id="code-launch">macOS: double-click launch_mac.command
-Windows: double-click launch_windows.bat</pre>
-            <button type="button" class="copy-btn" data-copy-target="code-launch" aria-label="Copy launch instructions">Copy</button>
-          </div>
-          <h3>Manual run</h3>
-          <div class="code-block">
-            <label for="code-manual">Terminal</label>
-            <pre class="code" id="code-manual">python -m pip install -r requirements.txt
-python -m knee_planner.app_gradio</pre>
-            <button type="button" class="copy-btn" data-copy-target="code-manual" aria-label="Copy manual commands">Copy</button>
-          </div>
-        </div>
-      </section>
-
-      <aside class="notice" role="note">
-        <strong>Research notice</strong>
-        This prototype is for research use only. It is not validated for clinical care or regulatory use.
-      </aside>
+      <div class="hero-cta">
+        <a class="btn btn-primary" href="demo.html">Open interactive demo</a>
+      </div>
     </div>
   </main>
 
   <footer class="site-footer">
     <div class="footer-inner">
-      <p>
-        Built for local execution. No cloud upload required for MRI data.
-        <a href="https://mat-planner.org">mat-planner.org</a>
-      </p>
+      <p>MAT Planner · Research use only &nbsp; <a href="#main">Back to top</a></p>
     </div>
   </footer>
 
-  <script src="assets/app.js" defer></script>
+  <script src="assets/app.js?v=9" defer></script>
 </body>
 </html>

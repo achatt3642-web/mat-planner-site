@@ -1,21 +1,30 @@
-/* MAT Planner web demo — drives the three planning tabs.
-   This is a direct port of the desktop app's browser glue (app_gradio.py):
-   same widget wrap ids, same data-wrap/data-delta stepper protocol, same
-   postMessage bridge to Viewer V2, same metric span ids. The V2 viewports are
-   the app's real client running on a static snapshot API (demo/v2/viewer.html).
-   Axis contract: X=ML, Y=AP, Z=SI. */
-
+/* MAT Planner research demo. One unposed graft per compartment. The parent
+   owns accepted shape, pose, openings, technique and cortical starts. */
 (function () {
   "use strict";
 
-  var S = null; // study.json
-  var offsets0 = { ax: -3.5, ay: -2.0, px: -4.5, py: -0.5 };
-  var fixLoaded = false;
-  var editorLoaded = false;
+  const modes = ["eval","mod","fix"];
+  const sides = ["medial","lateral"];
+  const $ = id => document.getElementById(id);
+  const status = text => { $("plan-status").textContent = text; };
+  const frame = mode => $(mode === "mod" ? "editor-frame" : "frame-" + mode);
+  const cases = new Map((window.MAT_GRAFTS || []).map(c => [c.compartment, c]));
+  if (location.origin === "null" || !sides.every(side=>cases.has(side))) {
+    status(location.origin === "null" ? "Use the local launcher or open mat-planner.org/demo.html." : "Graft data unavailable. Reload this page.");
+    return;
+  }
+  const run = cases.get("medial").id.replace(/_medial$/, "");
+  const model = cases.get("medial").model.toUpperCase();
+  const version = run + "/" + model + "/9";
+  const storageKey = "mat-plan/" + version;
+  const ready = {}, timers = {}, revision = {};
+  let side = "medial", records, pendingSave = null;
 
-  function $(id) { return document.getElementById(id); }
-
-  /* ---------- ported Gradio-glue helpers ---------- */
+  function postMessageToViewer(mode, type, payload) {
+    if (!ready[mode]) return false;
+    frame(mode).contentWindow.postMessage({type,payload}, location.origin);
+    return true;
+  }
 
   function findSliderInputByWrapId(wrapId) {
     var wrap = $(String(wrapId || "").trim());
@@ -70,61 +79,8 @@
     inp.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
-  /* ---------- viewer bridge (ported) ---------- */
-
-  function findViewerFrameByMode(mode) {
-    var m = String(mode || "").toLowerCase();
-    if (m === "eval") return $("frame-eval");
-    if (m === "fix") return fixLoaded ? $("frame-fix") : null;
-    return null;
-  }
-  function postMessageToViewer(mode, type, payload) {
-    var frame = findViewerFrameByMode(mode);
-    if (!frame || !frame.contentWindow) return false;
-    try {
-      frame.contentWindow.postMessage({ type: type, payload: payload }, "*");
-      return true;
-    } catch (e) { return false; }
-  }
-
-  // Poll the viewer's own status line until its scene is settled, then run cb.
-  // Replaces load-event timing: works whether the iframe finished loading before
-  // or after our script ran, and regardless of how long bootstrap/mesh fetches take.
-  var SETTLED_RE = /Auto init complete|Meshes loaded|Preview OK|Bootstrap OK/;
-  function whenViewerSettled(mode, cb) {
-    var tries = 0;
-    var timer = setInterval(function () {
-      tries += 1;
-      if (tries > 240) { clearInterval(timer); return; } // ~72s cap
-      try {
-        var frame = mode === "fix" ? $("frame-fix") : $("frame-eval");
-        var doc = frame && frame.contentDocument;
-        var st = doc && doc.getElementById("status");
-        if (st && SETTLED_RE.test(String(st.textContent || ""))) {
-          clearInterval(timer);
-          cb();
-          setTimeout(cb, 1500); // idempotent re-push, belt and braces
-        }
-      } catch (e) {}
-    }, 300);
-  }
-
-  function pushInitialViewerState(mode) {
-    pushTunnelOffsetsFrom(mode === "fix" ? "fix" : "eval", true);
-    boneVisKeys[mode] = "";
-    pushBoneVisibilityToViewer(mode);
-    if (mode === "fix") {
-      postFixTechnique();
-      // Pose sync (app parity: only the fixation viewer, and only under pose
-      // lock). The preview response carries centerline-derived root endpoints,
-      // which places the tunnel opening rings at the graft's true root ends.
-      if (isEvalPoseLockEnabled()) pushEvalPoseFromLeftSliders(true);
-    }
-  }
-
-  function pushEvalPoseFromLeftSliders(force) {
-    if (!force && isEvalPoseLockEnabled()) return;
-    var payload = {
+  function readPose() {
+    return {
       ap_shift_mm: readSliderValueFromWrap("mat_eval_ap_shift", 0),
       ml_shift_mm: readSliderValueFromWrap("mat_eval_ml_shift", 0),
       si_shift_mm: readSliderValueFromWrap("mat_eval_si_shift", 0),
@@ -134,13 +90,31 @@
       rotation_about_si_deg: readSliderValueFromWrap("mat_eval_rot_z", 0),
       client_ts: Date.now()
     };
-    postMessageToViewer("eval", "mat_v2_eval_pose_set", payload);
-    if (isEvalPoseLockEnabled()) {
-      postMessageToViewer("fix", "mat_v2_eval_pose_set", payload);
+  }
+  function sendPlan(mode) {
+    if (!ready[mode]) return;
+    revision[mode] = (revision[mode] || 0) + 1;
+    postMessageToViewer(mode,"mat_v2_plan_set",{
+      revision:revision[mode], compartment:side, edit:records[side].edit, pose:readPose()
+    });
+  }
+  function readouts() {
+    const f = v=>(v>0?"+":"") + Number(v).toFixed(1);
+    const pose = readPose();
+    const shifts = [pose.ml_shift_mm,pose.ap_shift_mm,pose.si_shift_mm].map(f);
+    const angles = [pose.rotation_x_deg,pose.rotation_y_deg,pose.rotation_z_deg].map(f);
+    $("pose-values").textContent = "ML / AP / SI (mm)  "+shifts.join(" / ")+"\nX / Y / Z (°)  "+angles.join(" / ");
+    const o = tunnelOffsetPayloadFromPrefix("eval");
+    for (const mode of ["eval","fix"]) {
+      $("mat_"+mode+"_ant_readout").textContent = f(o.anterior_x_mm)+" / "+f(o.anterior_y_mm);
+      $("mat_"+mode+"_post_readout").textContent = f(o.posterior_x_mm)+" / "+f(o.posterior_y_mm);
     }
   }
-
-  /* tunnel offsets: shared across eval/fix pads, broadcast to both viewers */
+  function pushEvalPoseFromLeftSliders() {
+    readouts();
+    sendPlan("eval");
+    if (isEvalPoseLockEnabled()) sendPlan("fix");
+  }
 
   function tunnelOffsetPayloadFromPrefix(prefix) {
     var p = prefix === "fix" ? "mat_fix" : "mat_eval";
@@ -163,45 +137,24 @@
     var local = tunnelOffsetPayloadFromPrefix(prefix);
     mirrorTunnelOffsetsToPrefix("eval", local);
     mirrorTunnelOffsetsToPrefix("fix", local);
+    readouts();
     postMessageToViewer("eval", "mat_v2_tunnel_offsets_set", local);
     postMessageToViewer("fix", "mat_v2_tunnel_offsets_set", local);
   }
 
-  /* bone visibility (ported: 20ms debounce + key dedupe per mode) */
-
-  var boneVisTimers = {}, boneVisKeys = {};
   function pushBoneVisibilityToViewer(mode) {
-    var p = mode === "fix" ? "mat_fix" : "mat_eval";
-    var payload = {
-      show_femur_bone: readCheckboxValueFromWrap(p + "_show_femur", true),
-      show_tibia_bone: readCheckboxValueFromWrap(p + "_show_tibia", true),
-      show_contralateral_meniscus: readCheckboxValueFromWrap(p + "_show_contralateral_meniscus", false),
-      client_ts: Date.now()
-    };
-    var key = (payload.show_femur_bone ? "1" : "0") + "|" + (payload.show_tibia_bone ? "1" : "0") + "|" + (payload.show_contralateral_meniscus ? "1" : "0");
-    if (boneVisKeys[mode] === key) return;
-    if (postMessageToViewer(mode, "mat_v2_eval_bone_visibility_set", payload)) boneVisKeys[mode] = key;
-  }
-  function bindBoneVisibility(mode) {
-    var p = mode === "fix" ? "mat_fix" : "mat_eval";
-    ["_show_femur", "_show_tibia", "_show_contralateral_meniscus"].forEach(function (sfx) {
-      var wrap = $(p + sfx);
-      if (!wrap) return;
-      wrap.addEventListener("input", function () {
-        if (boneVisTimers[mode]) clearTimeout(boneVisTimers[mode]);
-        boneVisTimers[mode] = setTimeout(function () {
-          pushBoneVisibilityToViewer(mode);
-          if (mode === "fix") postFixTechnique();
-        }, 20);
-      }, true);
+    const prefix = "mat_" + mode + "_show_";
+    postMessageToViewer(mode,"mat_v2_eval_bone_visibility_set",{
+      show_femur_bone:readCheckboxValueFromWrap(prefix+"femur"),
+      show_tibia_bone:readCheckboxValueFromWrap(prefix+"tibia"),
+      show_cartilage:readCheckboxValueFromWrap(prefix+"cartilage"),
+      show_contralateral_meniscus:readCheckboxValueFromWrap(prefix+"contralateral_meniscus")
     });
   }
 
-  /* ---------- fixation metrics panel (ported verbatim semantics) ---------- */
-
   function fmtMetric(v, unit) {
     var n = Number(v);
-    if (!isFinite(n)) return "--";
+    if (v == null || !isFinite(n)) return "--";
     return n.toFixed(1) + String(unit || "");
   }
   function setFixMetricText(id, txt) {
@@ -225,6 +178,7 @@
   }
   function applyFixMetricPayload(payload) {
     var p = payload && typeof payload === "object" ? payload : {};
+    $("handle-angle").textContent = (p.handle_edited ? "Edited" : "Demo preset")+" · "+fmtMetric(p.handle_angle_deg,"°")+" from SI";
     var metricAnteriorMode = String(p.anterior_mode || readRadioValueFromWrap("mat_fix_anterior_mode", "Transtibial tunnel"));
     setFixMetricMode(p.technique || "Soft tissue", metricAnteriorMode);
     var ant = p.anterior && typeof p.anterior === "object" ? p.anterior : {};
@@ -251,17 +205,6 @@
     setFixMetricText("mat_eval_ant_spine_dist", fmtMetric(p.anterior_distance_to_ipsi_spine_mm, " mm"));
     setFixMetricText("mat_eval_post_spine_dist", fmtMetric(p.posterior_distance_to_ipsi_spine_mm, " mm"));
   }
-  function bindFixMetricBridge() {
-    window.addEventListener("message", function (ev) {
-      var d = ev && ev.data;
-      if (!d || typeof d !== "object") return;
-      var t = String(d.type || "");
-      if (t === "mat_v2_fix_metrics") { applyFixMetricPayload(d.payload || {}); return; }
-      if (t === "mat_v2_opening_metrics") { applyEvalEntryMetricPayload(d.payload || {}); }
-    });
-  }
-
-  /* ---------- pads (ported binder) ---------- */
 
   function bindTunnelEntryPadButtons(hostId, prefix) {
     var host = $(hostId);
@@ -288,7 +231,7 @@
       var delta = Number(btn.getAttribute("data-delta") || 0);
       if (!wrapId || !isFinite(delta)) return;
       applySliderDelta(wrapId, delta);
-      setTimeout(function () { pushEvalPoseFromLeftSliders(false); }, 0);
+      pushEvalPoseFromLeftSliders();
     }, true);
   }
 
@@ -297,7 +240,7 @@
   function applyPoseLockUi() {
     var locked = isEvalPoseLockEnabled();
     var btn = $("mat_eval_lock_pose_btn");
-    if (btn) btn.textContent = locked ? "Unlock templated meniscus position" : "Lock templated meniscus position";
+    if (btn) btn.textContent = locked ? "Unlock position" : "Lock position";
     var pad = $("mat_eval_pose_pad");
     if (pad) {
       pad.classList.toggle("mat-pose-locked", locked);
@@ -325,6 +268,7 @@
       show_femur_bone: readCheckboxValueFromWrap("mat_fix_show_femur", true),
       show_tibia_bone: readCheckboxValueFromWrap("mat_fix_show_tibia", true),
       show_contralateral_meniscus: readCheckboxValueFromWrap("mat_fix_show_contralateral_meniscus", false),
+      ant_tunnel_diameter_mm: 6, post_tunnel_diameter_mm: 6,
       anchor_socket_depth_mm: readSliderValueFromWrap("mat_fix_anchor_socket_len", 22.0),
       anchor_socket_diameter_mm: readSliderValueFromWrap("mat_fix_anchor_socket_diam", 4.75),
       bridge_depth_mm: readSliderValueFromWrap("mat_fix_bridge_depth", 7.0),
@@ -348,8 +292,8 @@
     postFixTechnique();
     var status = $("mat_fix_status");
     if (status) status.textContent = soft
-      ? "Soft tissue / bone plug fixation — root options from saved session."
-      : "Bone bridge technique — slot options active.";
+      ? "Soft tissue or bone plugs · 6 mm tunnel preview."
+      : "Bone bridge · adjust the slot in the right panel.";
   }
   function setAnchorImplant(name) {
     var st = $("mat_fix_anchor_implant_state");
@@ -378,220 +322,307 @@
     if (!wrap) return;
     wrap.querySelectorAll("input").forEach(function (inp) { inp.value = String(v); });
   }
+
   function bindGSliders() {
-    document.querySelectorAll(".g-slider").forEach(function (wrap) {
-      var range = wrap.querySelector("input[type='range']");
-      var num = wrap.querySelector("input[type='number']");
-      if (!range || !num) return;
-      range.addEventListener("input", function () { num.value = range.value; });
-      num.addEventListener("input", function () { range.value = num.value; });
-    });
-    ["mat_fix_bridge_length", "mat_fix_bridge_length_post", "mat_fix_bridge_angle", "mat_fix_bridge_si_shift", "mat_fix_bridge_depth", "mat_fix_anchor_socket_len", "mat_fix_anchor_socket_diam"].forEach(function (id) {
-      var wrap = $(id);
-      if (wrap) wrap.addEventListener("input", function () { postFixTechnique(); }, true);
-    });
-  }
-
-  /* ---------- compartment switching (viewer re-bootstrap from snapshot) ---------- */
-
-  function switchViewerCompartment(comp) {
-    ["frame-eval", "frame-fix"].forEach(function (id) {
-      if (id === "frame-fix" && !fixLoaded) return;
-      var fr = $(id);
-      try {
-        var doc = fr && fr.contentDocument;
-        if (!doc) return;
-        var sel = doc.getElementById("compartment");
-        if (!sel) return;
-        sel.value = comp;
-        fr.contentWindow.__matDemoLoadOnce = true; // shim clicks "Load meshes" after bootstrap
-        var b = doc.getElementById("btnBootstrap");
-        if (b) b.click();
-        var mode = id === "frame-fix" ? "fix" : "eval";
-        setTimeout(function () {
-          whenViewerSettled(mode, function () { pushInitialViewerState(mode); });
-        }, 400);
-      } catch (e) {}
+    document.querySelectorAll(".g-slider").forEach(wrap=>{
+      const range = wrap.querySelector("input[type=range]");
+      const num = wrap.querySelector("input[type=number]");
+      range.oninput = () => { num.value = range.value; postFixTechnique(); };
+      // Wait for complete decimal input. Normalize to the step on commit.
+      num.oninput = () => {
+        if (num.value && num.validity.valid) {
+          range.value = num.value;
+          postFixTechnique();
+        }
+      };
+      num.onchange = num.onblur = () => {
+        if (num.value && Number.isFinite(num.valueAsNumber)) range.value = num.value;
+        num.value = range.value;
+        postFixTechnique();
+      };
     });
   }
 
-  /* ---------- study banner + pipeline cards (page content around the app) ---------- */
-
-  function fmt(v, dp) { return Number(v).toFixed(dp === undefined ? 1 : dp); }
-
-  /* ---------- tabs ---------- */
-
-  function activateTab(tab) {
-    document.querySelectorAll(".app-tab").forEach(function (b) {
-      var on = b.getAttribute("data-tab") === tab;
-      b.classList.toggle("is-active", on);
-      b.setAttribute("aria-selected", on ? "true" : "false");
-    });
-    ["eval", "mod", "fix"].forEach(function (t) {
-      $("tabroot-" + t).classList.toggle("is-hidden", t !== tab);
-    });
-    $("workspace").setAttribute("data-active-tab", tab);
-
-    if (tab === "mod" && !editorLoaded) {
-      editorLoaded = true;
-      var fr = $("editor-frame");
-      $("loading-mod").classList.remove("is-hidden");
-      fr.addEventListener("load", function () { $("loading-mod").classList.add("is-hidden"); }, { once: true });
-      fr.src = fr.getAttribute("data-src");
-    }
-    if (tab === "fix" && !fixLoaded) {
-      fixLoaded = true;
-      var ff = $("frame-fix");
-      $("loading-fix").classList.remove("is-hidden");
-      ff.addEventListener("load", function () {
-        $("loading-fix").classList.add("is-hidden");
-      }, { once: true });
-      ff.src = ff.getAttribute("data-src");
-      whenViewerSettled("fix", function () {
-        var comp = $("mat_eval_compartment").value;
-        if (comp !== "medial") switchViewerCompartment(comp);
-        pushInitialViewerState("fix");
-      });
-    }
+  // Radio keys include the option name. The paired number fields are projections
+  // of their range controls, never a second source of geometry.
+  const inputs = new Map(Array.from(document.querySelectorAll("#workspace input:not([type=number])"), el=>[
+    el.type === "radio" ? el.name + "/" + el.value : el.closest("[id]").id, el
+  ]));
+  const toggle = el=>el.type === "checkbox" || el.type === "radio";
+  function capture() {
+    return Object.fromEntries(Array.from(inputs, ([name,el]) => [name,toggle(el) ? el.checked : el.value]));
   }
-
-  /* ---------- boot ---------- */
-
-  function wire() {
-    function safe(fn) { try { fn(); } catch (e) { console.error('demo wiring block failed:', e); } }
-    safe(function () {
-      document.querySelectorAll(".app-tab").forEach(function (b) {
-        b.addEventListener("click", function () { activateTab(b.getAttribute("data-tab")); });
-      });
-    });
-
-    safe(function () {
-      whenViewerSettled("eval", function () { pushInitialViewerState("eval"); });
-    });
-
-    safe(function () {
-    bindTunnelEntryPadButtons("mat_eval_ant_entry_pad", "eval");
-      bindTunnelEntryPadButtons("mat_eval_post_entry_pad", "eval");
-      bindTunnelEntryPadButtons("mat_fix_ant_entry_pad", "fix");
-      bindTunnelEntryPadButtons("mat_fix_post_entry_pad", "fix");
-      bindEvalPosePadButtons();
-      bindBoneVisibility("eval");
-      bindBoneVisibility("fix");
-      bindFixMetricBridge();
-      bindGSliders();
-    });
-
-    safe(function () {
-      $("mat_eval_lock_pose_btn").addEventListener("click", function () {
-        var wrap = $("mat_eval_lock_pose_state");
-        var cb = wrap && wrap.querySelector("input[type='checkbox']");
-        if (!cb) return;
-        cb.checked = !cb.checked;
-        applyPoseLockUi();
-        if (cb.checked) pushEvalPoseFromLeftSliders(true);
-        var status = $("mat_eval_status");
-        if (status) status.textContent = cb.checked
-          ? "Templated meniscus position locked — Tab 3 kept in sync."
-          : "Templated meniscus position unlocked — use the manual pose controls.";
-      });
-    });
-
-    safe(function () {
-      $("mat_eval_compartment").addEventListener("change", function () {
-        switchViewerCompartment(this.value);
-        var status = $("mat_eval_status");
-        if (status) status.textContent = "Active compartment: " + this.value + " · viewer re-bootstrapped from snapshot.";
-      });
-    });
-
-    safe(function () {
-      $("mat_fix_soft_tissue_btn").addEventListener("click", function () { setTechnique("Soft tissue"); });
-      $("mat_fix_bone_bridge_btn").addEventListener("click", function () { setTechnique("Bone bridge"); });
-      $("mat_fix_anchor_interference_btn").addEventListener("click", function () { setAnchorImplant("Interference screw"); });
-      $("mat_fix_anchor_allsuture_btn").addEventListener("click", function () { setAnchorImplant("All-suture anchor"); });
-      safe(function () {
-      document.querySelectorAll("#mat_fix_anterior_mode input[type='radio']").forEach(function (r) {
-          r.addEventListener("change", function () { applyAnteriorModeUi(); postFixTechnique(); });
-        });
-      });
-    });
-
-    safe(function () {
-      $("mat_fix_reset_drag_btn").addEventListener("click", function () {
-        [["mat_eval_ant_entry_x", offsets0.ax], ["mat_eval_ant_entry_y", offsets0.ay], ["mat_eval_post_entry_x", offsets0.px], ["mat_eval_post_entry_y", offsets0.py],
-         ["mat_fix_ant_entry_x", offsets0.ax], ["mat_fix_ant_entry_y", offsets0.ay], ["mat_fix_post_entry_x", offsets0.px], ["mat_fix_post_entry_y", offsets0.py]].forEach(function (kv) {
-          var inp = findSliderInputByWrapId(kv[0]);
-          if (inp) inp.value = String(kv[1]);
-        });
-        pushTunnelOffsetsFrom("fix", true);
-        var status = $("mat_fix_status");
-        if (status) status.textContent = "Start points reset to saved session values.";
-      });
-    });
-
-    safe(function () {
-      safe(function () {
-      $("mat_fix_save_session_btn").addEventListener("click", function () {
-          var snapshot = {};
-          document.querySelectorAll("input").forEach(function (inp, i) {
-            snapshot[inp.closest("[id]") ? inp.closest("[id]").id + ":" + i : "i" + i] =
-              inp.type === "checkbox" ? inp.checked : inp.value;
-          });
-          try { localStorage.setItem("mat_demo_session", JSON.stringify({ saved_at: new Date().toISOString(), state: snapshot })); } catch (e) {}
-          var status = $("mat_fix_status");
-          if (status) status.textContent = "Session progress saved (web demo: stored in this browser).";
-        });
-      });
-    });
+  const defaults = capture();
+  function freshRecords() {
+    return Object.fromEntries(sides.map(s=>[s,{controls:{...defaults},edit:null,starts:null}]));
   }
-
-  function initFromStudy() {
-    if (!S) return;
-    var o = S.tunnel_entry_offsets_mm || {};
-    offsets0 = {
-      ax: o.anterior_x_mm || 0, ay: o.anterior_y_mm || 0,
-      px: o.posterior_x_mm || 0, py: o.posterior_y_mm || 0
-    };
-    var lp = S.locked_eval_pose || {};
-    [["mat_eval_ap_shift", lp.ap_shift_mm], ["mat_eval_ml_shift", lp.ml_shift_mm], ["mat_eval_si_shift", lp.si_shift_mm],
-     ["mat_eval_rot_x", lp.rotation_x_deg], ["mat_eval_rot_y", lp.rotation_y_deg], ["mat_eval_rot_z", lp.rotation_z_deg]].forEach(function (kv) {
-      if (kv[1] !== undefined && kv[1] !== null) {
-        var inp = findSliderInputByWrapId(kv[0]);
-        if (inp) inp.value = String(kv[1]);
-      }
-    });
-    var st = S.fixation_session_state || {};
-    if (st.anterior_mode) {
-      var r = document.querySelector("#mat_fix_anterior_mode input[value=\"" + st.anterior_mode + "\"]");
-      if (r) r.checked = true;
+  function restoreControls() {
+    $("mat_eval_compartment").value = side;
+    const rec = records[side];
+    for (const [name,el] of inputs) {
+      if (toggle(el)) el.checked = rec.controls[name];
+      else if (el.type === "range") setGSlider(name,rec.controls[name]);
+      else el.value = rec.controls[name];
     }
-    if (st.anchor_implant) {
-      setAnchorImplant(st.anchor_implant);
-      if (st.anchor_length_mm) setGSlider("mat_fix_anchor_socket_len", st.anchor_length_mm);
-      if (st.anchor_diameter_mm) setGSlider("mat_fix_anchor_socket_diam", st.anchor_diameter_mm);
-    }
+    mirrorTunnelOffsetsToPrefix("fix",tunnelOffsetPayloadFromPrefix("eval"));
+    readouts();
+    const screw = $("mat_fix_anchor_implant_state").value === "Interference screw";
+    setBtnVariant($("mat_fix_anchor_interference_btn"),screw);
+    setBtnVariant($("mat_fix_anchor_allsuture_btn"),!screw);
+    setTechnique($("mat_fix_technique_state").value);
     applyAnteriorModeUi();
     applyPoseLockUi();
-    setFixMetricMode(readHiddenValue("mat_fix_technique_state", "Soft tissue"), readRadioValueFromWrap("mat_fix_anterior_mode", "Transtibial tunnel"));
+    const other = side === "medial" ? "lateral" : "medial";
+    for (const mode of ["eval","fix"]) {
+      $("mat_"+mode+"_show_contralateral_meniscus").querySelector("span").textContent = "Show "+other+" meniscus";
+    }
+    updateLabel();
+  }
+  function updateLabel() {
+    $("current-case").textContent = model+" · Left knee · "+(side==="medial"?"Medial":"Lateral")+
+      (records[side].edit ? " · Edited" : "");
+    $("mat_eval_status").textContent = records[side].edit ? "Locked graft edit · purple" : model+" prediction · orange";
+  }
+  function showLoading(mode,failed=false) {
+    const host = $("loading-"+mode);
+    host.classList.remove("is-hidden");
+    host.replaceChildren(failed ? "Unable to load the 3D view. " : "Loading "+(mode==="mod"?"graft editor":side+" plan")+"…");
+    if (failed) {
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "app-btn app-btn-secondary";
+      retry.textContent = "Retry";
+      retry.onclick = () => { dispose(mode); start(mode); };
+      host.append(retry);
+    }
+  }
+  function dispose(mode) {
+    ready[mode] = false;
+    clearTimeout(timers[mode]);
+    const old = frame(mode);
+    if (old.hasAttribute("src")) {
+      const fresh = old.cloneNode(false);
+      fresh.removeAttribute("src");
+      old.replaceWith(fresh);
+    }
+    if (mode === "fix") {
+      cancelSave();
+      $("mat_fix_save_session_btn").disabled = true;
+      document.querySelectorAll(".mat-fix-metric-row strong").forEach(el=>el.textContent="--");
+    }
+    if (mode === "eval") applyEvalEntryMetricPayload({});
+  }
+  function start(mode) {
+    const el = frame(mode);
+    if (el.hasAttribute("src")) return;
+    showLoading(mode);
+    const url = new URL(el.dataset.src, location.href);
+    url.searchParams.set("compartment",side);
+    url.searchParams.set("v","9");
+    el.src = url;
+    timers[mode] = setTimeout(()=>{ if (!ready[mode]) showLoading(mode,true); },45000);
+  }
+  function activateTab(tab) {
+    if (tab==="fix" && !isEvalPoseLockEnabled()) {
+      inputs.get("mat_eval_lock_pose_state").checked = true;
+      applyPoseLockUi();
+      pushEvalPoseFromLeftSliders();
+      status("Position locked for fixation.");
+    }
+    for (const mode of modes) {
+      const active = mode===tab;
+      const btn = $("tabbtn-"+mode);
+      btn.classList.toggle("is-active",active);
+      btn.setAttribute("aria-selected",String(active));
+      $("tabroot-"+mode).classList.toggle("is-hidden",!active);
+    }
+    $("workspace").dataset.activeTab = tab;
+    start(tab);
+    postMessageToViewer(tab,"mat_refresh",{});
+  }
+  function switchSide(next) {
+    if (!sides.includes(next) || side===next) return;
+    records[side].controls = capture();
+    dispose("eval"); dispose("fix");
+    side = next;
+    restoreControls();
+    postMessageToViewer("mod","mat_tab2_set",{compartment:side});
+    activateTab($("workspace").dataset.activeTab);
+    status("Showing the "+side+" plan.");
+  }
+  function hydrated(mode) {
+    clearTimeout(timers[mode]);
+    ready[mode] = true;
+    $("loading-"+mode).classList.add("is-hidden");
+    if (mode==="mod") {
+      for (const s of [...sides.filter(s=>s!==side),side]) {
+        const edit = records[s].edit;
+        postMessageToViewer("mod","mat_tab2_set",{compartment:s,sliders:edit?.sliders||null,locked:!!edit});
+      }
+      return;
+    }
+    sendPlan(mode);
+    postMessageToViewer(mode,"mat_v2_tunnel_offsets_set",tunnelOffsetPayloadFromPrefix("eval"));
+    pushBoneVisibilityToViewer(mode);
+    if (mode==="fix") {
+      postFixTechnique();
+      const starts = records[side].starts;
+      if (starts) postMessageToViewer(mode,"mat_v2_fix_start_overrides_set",starts);
+    }
   }
 
-  window.__matDemo = {
-    status: function () {
-      return {
-        locked: isEvalPoseLockEnabled(),
-        pose: {
-          ap: readSliderValueFromWrap("mat_eval_ap_shift", 0), ml: readSliderValueFromWrap("mat_eval_ml_shift", 0),
-          si: readSliderValueFromWrap("mat_eval_si_shift", 0), rz: readSliderValueFromWrap("mat_eval_rot_z", 0)
-        },
-        offsets: tunnelOffsetPayloadFromPrefix("eval"),
-        technique: readHiddenValue("mat_fix_technique_state", ""),
-        fixLoaded: fixLoaded, editorLoaded: editorLoaded
-      };
+  const vec = v=>Array.isArray(v) && v.length===3 && v.every(x=>Number.isFinite(x) && Math.abs(x)<1000);
+  const points = (v,n)=>Array.isArray(v) && v.length===n && v.every(vec);
+  function validEdit(edit,c) {
+    return points(edit?.vertices,c.mesh_vertices.length) && points(edit.centerline,c.centerline_world.length) &&
+      edit.centerline[0][1]>edit.centerline.at(-1)[1] && edit.sliders && Object.values(edit.sliders).every(Number.isFinite);
+  }
+  function validStarts(p,s) {
+    return p && p.run_id===run && p.compartment===s && p.mode==="fix" &&
+      vec(p.anterior_start_xyz_mm) && vec(p.posterior_start_xyz_mm) && (p.anchor_handle_dir==null||vec(p.anchor_handle_dir));
+  }
+  function acceptEditor(p) {
+    const c = cases.get(side);
+    const ack = {nonce:p.nonce,compartment:p.compartment,ok:false};
+    try {
+      if (!p.nonce || p.compartment!==side || p.run_id!==run) throw Error("Study changed. Retry in the active compartment.");
+      let next = null;
+      if (p.action==="lock") {
+        const d = p.data;
+        next = {vertices:d.mesh_vertices_world_mm,centerline:d.centerline_world_mm,sliders:p.sliders};
+        if (!validEdit(next,c) || JSON.stringify(d.mesh_faces)!==JSON.stringify(c.mesh_faces) ||
+            JSON.stringify(d.original_centerline_world_mm)!==JSON.stringify(c.centerline_world) ||
+            JSON.stringify(d.original_mesh_vertices_world_mm)!==JSON.stringify(c.mesh_vertices))
+          throw Error("Graft and planning study do not match.");
+      } else if (p.action!=="revert") throw Error("Unknown action.");
+      records[side].edit = next;
+      updateLabel();
+      pushEvalPoseFromLeftSliders();
+      status(next ? "Graft edit locked." : "Original graft restored.");
+      ack.ok = true;
+    } catch (err) { ack.message = err.message; }
+    postMessageToViewer("mod","mat_tab2_scaffold_ack",ack);
+  }
+  function onMessage(ev) {
+    if (ev.origin!==location.origin || !ev.source || !ev.data) return;
+    const mode = modes.find(m=>frame(m).contentWindow===ev.source);
+    if (!mode) return;
+    const {type,payload:p={}} = ev.data;
+    if (mode==="mod") {
+      if (type==="mat_tab2_ready" && p.run_id===run) hydrated(mode);
+      if (type==="mat_tab2_compartment" && p.run_id===run) switchSide(p.compartment);
+      if (type==="mat_tab2_scaffold_action") acceptEditor(p);
+      return;
     }
+    if (p.compartment && p.compartment!==side) return;
+    if (type==="mat_v2_ready") return hydrated(mode);
+    if (type==="mat_v2_error") {
+      clearTimeout(timers[mode]);
+      ready[mode] = false;
+      $("mat_fix_save_session_btn").disabled = true;
+      return showLoading(mode,true);
+    }
+    if (!ready[mode]) return;
+    if (mode==="eval" && type==="mat_v2_opening_metrics") applyEvalEntryMetricPayload(p);
+    if (mode!=="fix") return;
+    if (type==="mat_v2_plan_applied" && p.revision===revision.fix) $("mat_fix_save_session_btn").disabled = false;
+    if (type==="mat_v2_fix_metrics") applyFixMetricPayload(p);
+    if (type==="mat_v2_fix_start_overrides" && validStarts(p,side)) records[side].starts = p;
+    if (type==="mat_v2_starts_snapshot" && pendingSave && pendingSave.nonce===p.nonce) {
+      cancelSave();
+      if (p.busy || !validStarts(p.starts,side)) return status("Finish placing the starts and save again.");
+      records[side].starts = p.starts;
+      records[side].controls = capture();
+      try {
+        localStorage.setItem(storageKey,JSON.stringify({version,side,records}));
+        status("Saved both plans in this browser.");
+      } catch (_) { status("Save failed. Check browser storage."); }
+    }
+  }
+  function cancelSave() {
+    clearTimeout(pendingSave?.timer);
+    pendingSave = null;
+  }
+  function save() {
+    if (!ready.fix) return status("Wait for fixation to finish loading.");
+    cancelSave();
+    const nonce = String(performance.now());
+    pendingSave = {nonce,timer:setTimeout(()=>{cancelSave();status("Save failed. Retry after loading.");},4000)};
+    postMessageToViewer("fix","mat_v2_fix_start_overrides_request",{nonce});
+  }
+  function validate(rec,s) {
+    if (!rec || (rec.edit && !validEdit(rec.edit,cases.get(s))) ||
+        (rec.starts && !validStarts(rec.starts,s))) return false;
+    for (const [key,el] of inputs) {
+      const value = rec.controls[key];
+      if (toggle(el)) { if (typeof value!=="boolean") return false; }
+      else if (el.type==="range") {
+        const copy = el.cloneNode();
+        copy.value = value;
+        if (copy.value!==value) return false;
+      }
+    }
+    return ["Soft tissue","Bone bridge"].includes(rec.controls.mat_fix_technique_state) &&
+      ["Interference screw","All-suture anchor"].includes(rec.controls.mat_fix_anchor_implant_state) &&
+      rec.controls["ant-root/Mini-open anchor"]!==rec.controls["ant-root/Transtibial tunnel"];
+  }
+  function reset(saved) {
+    modes.forEach(dispose);
+    side = saved?.side || "medial";
+    records = saved?.records || freshRecords();
+    restoreControls();
+    activateTab(saved ? "fix" : "eval");
+  }
+  function restore() {
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (!raw) return status("No saved plan in this browser.");
+      const data = JSON.parse(raw);
+      if (data.version!==version || !sides.includes(data.side) || !sides.every(s=>validate(data.records[s],s)))
+        throw Error("Incompatible plan");
+      reset(data);
+      status("Restored both saved plans.");
+    } catch (_) { status("Could not restore this plan. Check browser storage."); }
+  }
+  function focusDemo() {
+    const on = document.body.classList.toggle("presentation");
+    $("focus-demo").textContent = on ? "Exit focus" : "Focus mode";
+    $("focus-demo").setAttribute("aria-pressed",String(on));
+    window.scrollTo(0,0);
+  }
+  window.addEventListener("message",onMessage);
+  window.addEventListener("keydown",ev=>{
+    if (ev.key==="Escape" && document.body.classList.contains("presentation")) focusDemo();
+  });
+  document.querySelectorAll(".app-tab").forEach(b=>b.onclick=()=>activateTab(b.dataset.tab));
+  for (const mode of ["eval","fix"]) {
+    for (const point of ["ant","post"]) bindTunnelEntryPadButtons("mat_"+mode+"_"+point+"_entry_pad",mode);
+    for (const layer of ["femur","tibia","cartilage","contralateral_meniscus"])
+      $("mat_"+mode+"_show_"+layer).onchange = ()=>pushBoneVisibilityToViewer(mode);
+  }
+  bindEvalPosePadButtons();
+  bindGSliders();
+  $("mat_eval_lock_pose_btn").onclick = ()=>{
+    const cb = inputs.get("mat_eval_lock_pose_state");
+    cb.checked = !cb.checked;
+    applyPoseLockUi();
+    if (cb.checked) pushEvalPoseFromLeftSliders();
+    status(cb.checked ? "Position locked." : "Adjust position, then lock or open fixation.");
   };
-
-  fetch("demo/study.json")
-    .then(function (r) { return r.json(); })
-    .then(function (data) { S = data; wire(); initFromStudy(); })
-    .catch(function () { wire(); applyPoseLockUi(); });
+  $("mat_eval_compartment").onchange = ev=>switchSide(ev.target.value);
+  $("mat_fix_soft_tissue_btn").onclick = ()=>setTechnique("Soft tissue");
+  $("mat_fix_bone_bridge_btn").onclick = ()=>setTechnique("Bone bridge");
+  $("mat_fix_anchor_interference_btn").onclick = ()=>setAnchorImplant("Interference screw");
+  $("mat_fix_anchor_allsuture_btn").onclick = ()=>setAnchorImplant("All-suture anchor");
+  $("mat_fix_anterior_mode").onchange = ()=>{ applyAnteriorModeUi(); postFixTechnique(); };
+  $("mat_fix_reset_drag_btn").onclick = ()=>{
+    records[side].starts = null;
+    postMessageToViewer("fix","mat_v2_reset_starts",{});
+    status("Cortical starts and anchor direction reset. Openings unchanged.");
+  };
+  $("mat_fix_save_session_btn").onclick = save;
+  $("restore-plan").onclick = restore;
+  $("reset-demo").onclick = ()=>{reset();status("Demo reset. Saved plans kept.");};
+  $("focus-demo").onclick = focusDemo;
+  reset();
 })();

@@ -7,12 +7,13 @@
   <script type="importmap">
   {
     "imports": {
-      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      "three": "../vendor/three.module.min.js",
+      "three/addons/controls/OrbitControls.js": "../vendor/OrbitControls.js"
     }
   }
   </script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" crossorigin="anonymous"></script>
+  <script src="../vendor/jszip.min.js"></script>
+  <script src="../grafts.js?v=9"></script>
   <style>
     :root {
       --bg: #07132a;
@@ -103,6 +104,11 @@
       display: none;
       z-index: 12;
     }
+    #anchorNotice {
+      position:absolute; left:12px; right:12px; top:53px; z-index:14;
+      color:#ffe5d6; background:#612b18ec; border:1px solid #fe9f72;
+      padding:7px 10px; border-radius:7px; font-size:12px; pointer-events:none;
+    }
     .vp-toolbar {
       position: absolute;
       top: 10px;
@@ -114,7 +120,7 @@
     }
     .vp-toolbar button {
       width: auto;
-      min-width: 72px;
+      min-width: 58px;
       padding: 5px 8px;
       font-size: 11px;
       border-radius: 7px;
@@ -263,6 +269,16 @@
       font-size: 10px;
       opacity: 0.75;
     }
+    .vp-toolbar {right:6px;flex-wrap:wrap}
+    #btnGraft {margin-left:6px}
+    @media (max-width:440px) {
+      .vp-toolbar {left:5px;right:4px;gap:3px}
+      .vp-toolbar button {min-width:0;padding-inline:5px;font-size:10px}
+      #btnGraft {margin-left:0}
+      .vp-hint {display:none}
+    }
+    @media (max-width:310px) { .vp-toolbar button {padding-inline:3px} }
+
   </style>
 </head>
 <body>
@@ -343,11 +359,11 @@
       <div class="mini-grid" style="margin-top:6px;">
         <div>
           <label for="fxTunnelDiaA">A tunnel dia (mm)</label>
-          <input id="fxTunnelDiaA" type="number" min="6.0" max="10.0" step="0.1" value="7.0" />
+          <input id="fxTunnelDiaA" type="number" min="6.0" max="10.0" step="0.1" value="6.0" />
         </div>
         <div>
           <label for="fxTunnelDiaP">P tunnel dia (mm)</label>
-          <input id="fxTunnelDiaP" type="number" min="6.0" max="10.0" step="0.1" value="7.0" />
+          <input id="fxTunnelDiaP" type="number" min="6.0" max="10.0" step="0.1" value="6.0" />
         </div>
       </div>
       <div class="mini-grid" style="margin-top:6px;">
@@ -394,9 +410,12 @@
         <div class="vp-toolbar" id="vpToolbar">
           <button id="btnToolOrbit" type="button" class="active">Rotate</button>
           <button id="btnToolPan" type="button">Pan</button>
-          <button id="btnToolReset" type="button">Reset</button>
+          <button id="btnToolReset" type="button" title="Reset camera">Reset</button>
+          <button id="btnGraft" type="button" title="Center camera on the planned graft">Graft</button>
+          <button id="btnTop" type="button" title="Look down on the planned graft from superior">Top</button>
           <button id="btnToolPng" type="button">Save PNG</button>
         </div>
+        <div id="anchorNotice" role="status" hidden></div>
         <div class="vp-rendering" id="renderingOverlay">Rendering...</div>
         <div class="vp-hint">Orbit: left-drag (includes internal/external around world Z) · Pan: right-drag / ctrl-drag · Zoom: scroll</div>
       </div>
@@ -487,31 +506,29 @@
       return null;
     }
     function loadScaffold(comp) {
-      if (st.scaf[comp]) return Promise.resolve(st.scaf[comp]);
-      return loadBoot(comp).then(function (bj) {
-        var sUrl = meshUrl(bj, "scaffold"), cUrl = meshUrl(bj, "centerline");
-        return Promise.all([
-          origFetch(sUrl).then(function (r) { return r.arrayBuffer(); }).then(parseNpzBuf),
-          origFetch(cUrl).then(function (r) { return r.arrayBuffer(); }).then(parseNpzBuf)
-        ]).then(function (rr) {
-          var verts = rr[0].vertices_world_mm.data, faces = rr[0].faces.data;
-          var cl = rr[1].points_world_mm.data;
-          var n = verts.length / 3, cx = 0, cy = 0, cz = 0;
-          for (var i = 0; i < n; i++) { cx += verts[3 * i]; cy += verts[3 * i + 1]; cz += verts[3 * i + 2]; }
-          cx /= n; cy /= n; cz /= n;
-          var lm = (bj.data && bj.data.landmarks) || {};
-          st.scaf[comp] = {
-            verts: verts, faces: faces, cl: cl,
-            nV: n, nF: faces.length / 3, nC: cl.length / 3,
-            cx: cx, cy: cy, cz: cz,
-            pose: (bj.data && bj.data.pose_state) || {},
-            rootA: lm.anterior_root_xyz_mm || null,
-            rootP: lm.posterior_root_xyz_mm || null
-          };
-          return st.scaf[comp];
-        });
-      });
+      const c = window.MAT_GRAFTS.find(x => x.compartment === comp);
+      if (!c) throw Error("Graft unavailable for this compartment.");
+      const verts = Float32Array.from(c.mesh_vertices.flat());
+      const n = c.mesh_vertices.length;
+      const center = [0,1,2].map(k => c.mesh_vertices.reduce((x,v) => x + v[k],0)/n);
+      st.scaf[comp] = {
+        verts, faces: Int32Array.from(c.mesh_faces.flat()), cl: Float32Array.from(c.centerline_world.flat()),
+        nV:n, nF:c.mesh_faces.length, nC:c.centerline_world.length,
+        cx:center[0], cy:center[1], cz:center[2], pose:{}, model:c.model, source:c
+      };
+      return Promise.resolve(st.scaf[comp]);
     }
+
+    // Always transform the same unposed graft in the study frame. Editing
+    // shape never changes the rigid pivot and subsequent moves never accumulate.
+    window.makeDemoPreview = (comp,edit,pose) => {
+      const S = st.scaf[comp];
+      const move = rigid(S,pose).tfPt;
+      const cl = (edit?.centerline || S.source.centerline_world).map(move);
+      const vertices = (edit?.vertices || S.source.mesh_vertices).map(move);
+      st.lastRoots = [cl[0], cl[cl.length-1]];
+      return {vertices,cl,faces:S.source.mesh_faces,roots:st.lastRoots};
+    };
 
     function rigid(S, p) {
       var d = function (k, b) { return (Number(p[k]) || 0) - (Number(S.pose[k]) || 0); };
@@ -596,14 +613,13 @@
           var bj = JSON.parse(JSON.stringify(r[0]));
           var S = r[1];
           st.rev = Number(bj.data && bj.data.scene_revision) || 1;
-          // Anchor the tunnel opening markers to the graft's true root endpoints
-          // (the scaffold centerline's two ends), NOT the bootstrap landmarks —
-          // which for studies segmented without a meniscus mask come from a
-          // tibia-geometry fallback and sit several mm off the graft. The viewer
-          // builds the openings as rootEndpoint + 1mm(posterior/anterior) + 1mm
-          // side at the shared cartilage-floor Z, so anchoring to the real root
-          // ends puts the light-blue circles back on the scaffold. Ordered by the
-          // AP contract: anterior = greater world Y.
+          // The predicted centerline ends are planning landmarks.
+          bj.data.knee_side = "left";
+          // Explicit illustration on this preloaded knee only, independent of the
+          // graft prediction. The display identifies this as a preset, not a fit.
+          bj.data.demo_handle_direction = st.comp === "medial" ? [0,0.5,Math.sqrt(0.75)] : [0,0,1];
+          bj.data.pose_state = S.pose;
+          bj.data.source_scaffold = S.model;
           var e0 = [S.cl[0], S.cl[1], S.cl[2]];
           var n3 = (S.nC - 1) * 3;
           var e1 = [S.cl[n3], S.cl[n3 + 1], S.cl[n3 + 2]];
@@ -613,13 +629,6 @@
           bj.data.landmarks.anterior_root_xyz_mm = antRoot;
           bj.data.landmarks.posterior_root_xyz_mm = postRoot;
           st.lastRoots = [antRoot, postRoot];
-          if (window.__matDemoLoadOnce) {
-            window.__matDemoLoadOnce = false;
-            setTimeout(function () {
-              var b = document.getElementById("btnLoadScene");
-              if (b) b.click();
-            }, 120);
-          }
           return jresp(bj);
         });
       }
@@ -796,15 +805,19 @@
         anterior: null,
         posterior: null,
       },
+      // Outward direction of the free handle. Cortical starts are always points on tibia.
+      anchorHandleDir: null,
+      dragGrabOffset: null,
       fixationDiaMm: {
-        anterior: 7.0,
-        posterior: 7.0,
+        anterior: 6.0,
+        posterior: 6.0,
       },
       fixationTechnique: "Soft tissue",
       anteriorFixationMode: "Transtibial tunnel",
       anteriorAnchorImplantType: "Interference screw",
       anteriorAnchorSocketDepthMm: 22.0,
       anteriorAnchorSocketDiameterMm: 4.75,
+      showCartilage: false,
       showFemurBoneMask: true,
       showTibiaBoneMask: true,
       showContralateralMeniscus: showContraFromQuery === null ? false : !!showContraFromQuery,
@@ -909,7 +922,12 @@
     }
 
     function currentFixStartOverridesPayload() {
-      const out = {};
+      const out = {
+        run_id: String(runIdEl.value || "").trim(),
+        compartment: String(state.lastBootstrap?.compartment || compartmentEl.value || ""),
+        mode: viewerMode,
+        anchor_handle_dir: asFiniteVec3OrNull(state.anchorHandleDir)
+      };
       const a = asFiniteVec3OrNull(state.fixationStarts.anterior);
       const p = asFiniteVec3OrNull(state.fixationStarts.posterior);
       if (a) out.anterior_start_xyz_mm = a;
@@ -924,7 +942,7 @@
       state.lastFixStartOverridesKey = key;
       try {
         if (window.parent && window.parent !== window) {
-          window.parent.postMessage({ type: "mat_v2_fix_start_overrides", payload }, "*");
+          window.parent.postMessage({ type: "mat_v2_fix_start_overrides", payload }, location.origin);
         }
       } catch (_e) {}
     }
@@ -939,6 +957,12 @@
       const nextP = asFiniteVec3OrNull(payload.posterior_start_xyz_mm);
       let changed = false;
       let movedFlagChanged = false;
+      if (Object.prototype.hasOwnProperty.call(payload, "anchor_handle_dir")) {
+        const v = asFiniteVec3OrNull(payload.anchor_handle_dir);
+        const next = v && Math.hypot(...v) > 1e-6 ? normalizeVec3(v) : null;
+        changed = JSON.stringify(next) !== JSON.stringify(state.anchorHandleDir);
+        state.anchorHandleDir = next;
+      }
       if (nextA) {
         const prevA = asFiniteVec3OrNull(state.fixationStarts.anterior);
         const sameA =
@@ -975,6 +999,21 @@
       }
     }
 
+    function resetFixationStarts() {
+      if (viewerMode !== "fix" || !state.lastBootstrap) return;
+      state.snapToken++;
+      state.snapBusy = false;
+      state.pendingFixStartOverrides = null;
+      const fs = state.lastBootstrap.fixation_starts || {};
+      state.fixationStarts.anterior = asFiniteVec3OrNull(fs.anterior_start_xyz_mm);
+      state.fixationStarts.posterior = asFiniteVec3OrNull(fs.posterior_start_xyz_mm);
+      state.anchorHandleDir = null;
+      state.movedStarts = { anterior: false, posterior: false };
+      refreshFixationText();
+      updateStartMarkers();
+      emitFixStartOverridesToParent({ force: true });
+    }
+
     function refreshPerfText() {
       const p95 = percentile(state.perf.liveSnapMs, 95);
       perfTxtEl.textContent = `fps: ${state.perf.fps.toFixed(1)} , drag p95: ${Number.isFinite(p95) ? `${p95.toFixed(1)} ms` : "-"}`;
@@ -985,9 +1024,15 @@
       while (group.children.length) {
         const c = group.children[0];
         group.remove(c);
-        c.geometry?.dispose?.();
-        const m = c.material;
-        if (m) (Array.isArray(m) ? m : [m]).forEach((x) => x.dispose?.());
+        c.traverse((obj) => {
+          // THREE.Sprite instances share a buffer geometry. Dispose their label textures only.
+          if (!obj.isSprite) obj.geometry?.dispose?.();
+          const m = obj.material;
+          if (m) (Array.isArray(m) ? m : [m]).forEach((x) => {
+            x.map?.dispose?.();
+            x.dispose?.();
+          });
+        });
       }
     }
 
@@ -1189,18 +1234,34 @@
       const axisPerpSag = normalizeVec3([0, Number(axisSag[2]), -Number(axisSag[1])], [0, 1, 0]);
       const dot = Math.max(-1.0, Math.min(1.0, Number(plateauSag[1]) * Number(axisPerpSag[1]) + Number(plateauSag[2]) * Number(axisPerpSag[2])));
       const ang = Math.acos(dot) * (180.0 / Math.PI);
-      return Number(Math.max(0.0, Math.min(35.0, Math.abs(ang))));
+      // Unsigned sagittal estimate. Never silently report a clamped 35°.
+      return Math.min(ang, 180 - ang);
     }
 
+    // Landmarks are unchanged by a start-point drag. Avoid rescanning the tibia
+    // several times per pointer event, while invalidating on a new pose or mesh.
+    let openingCache = null;
     function computeTunnelOpenings() {
       const a = state.rootAnchors.anterior;
       const p = state.rootAnchors.posterior;
       if (!Array.isArray(a) || a.length !== 3 || !Array.isArray(p) || p.length !== 3) return null;
       const zAxis = [0, 0, 1];
       const long = normalizeVec3([Number(p[0]) - Number(a[0]), Number(p[1]) - Number(a[1]), 0], [0, 1, 0]);
-      const lat = normalizeVec3(cross(zAxis, long), [1, 0, 0]);
       const comp = String((state.lastBootstrap && state.lastBootstrap.compartment) || compartmentEl.value || "medial").toLowerCase();
-      const side = comp.startsWith("med") ? lat : [-lat[0], -lat[1], -lat[2]];
+      const knee = String(state.lastBootstrap?.knee_side || state.lastBootstrap?.side || "").toLowerCase();
+      const tibia = getTibiaBoneMesh();
+      const geometry = tibia?.userData?.baseBridgeGeom || tibia?.geometry;
+      const key = JSON.stringify([a, p, comp, knee, state.openingOffsetsMm]);
+      if (openingCache && openingCache.key === key && openingCache.geometry === geometry &&
+          openingCache.surface === state.tibiaSurfaceSamples &&
+          openingCache.cartilage === state.tibiaCartilageSamples) return openingCache.value;
+      // In RAS +X is patient right. With an anterior-to-posterior axis, Z x long
+      // is lateral only on the right knee. The opening shifts toward midline,
+      // whereas cartilage floor, spine, plateau and bridge lane use the same compartment.
+      const right = normalizeVec3(cross(zAxis, long), [1, 0, 0]);
+      const lat = knee === "left" ? right.map(v => -v) : right;
+      const inward = comp.startsWith("med") ? lat : lat.map(v => -v);
+      const side = inward.map(v => -v);
       const cartilageBase =
         (Array.isArray(state.tibiaCartilageSamples) && state.tibiaCartilageSamples.length >= 8)
           ? state.tibiaCartilageSamples
@@ -1232,8 +1293,8 @@
       const zPlane = Number.isFinite(floorZ)
         ? Number(floorZ)
         : Math.min(Number(a[2]), Number(p[2]));
-      const antGuessBase = add3(add3(a, long, 1.0, 1.0), side, 1.0, 1.0); // 1 mm posterior + side
-      const postGuessBase = add3(add3(p, long, 1.0, -1.0), side, 1.0, 1.0); // 1 mm anterior + side
+      const antGuessBase = add3(add3(a, long, 1.0, 1.0), inward, 1.0, 1.0);
+      const postGuessBase = add3(add3(p, long, 1.0, -1.0), inward, 1.0, 1.0);
       const antGuess = [
         Number(antGuessBase[0]) + Number(state.openingOffsetsMm.anteriorX || 0),
         Number(antGuessBase[1]) + Number(state.openingOffsetsMm.anteriorY || 0),
@@ -1247,10 +1308,17 @@
       const ipsiSpine = computeIpsiSpinePoint(surfaceBase, a, p, side);
       const tubercle = computeTibialTuberclePoint(surfaceBase);
       const ptsDeg = computePosteriorTibialSlopeDeg(surfaceBase, surfaceComp);
-      return {
-        anterior: [Number(antGuess[0]), Number(antGuess[1]), Number(zPlane)],
-        posterior: [Number(postGuess[0]), Number(postGuess[1]), Number(zPlane)],
+      // A cartilage reference plane is still useful for reporting distances.
+      // For each aperture independently use the top of the original tibial mesh.
+      const ah = verticalTibiaHits(antGuess, geometry);
+      const ph = verticalTibiaHits(postGuess, geometry);
+      const aOk = !!ah?.length, pOk = !!ph?.length;
+      const value = {
+        anterior: [antGuess[0], antGuess[1], aOk ? Math.max(...ah) : zPlane],
+        posterior: [postGuess[0], postGuess[1], pOk ? Math.max(...ph) : zPlane],
         refs: {
+          anterior_on_mesh:aOk, posterior_on_mesh:pOk,
+          knee_side: knee,
           ipsi_spine_xyz_mm: ipsiSpine,
           tibial_tubercle_xyz_mm: tubercle,
           joint_line_z_mm: Number(zPlane),
@@ -1260,6 +1328,8 @@
           side_axis_xy: [Number(side[0]), Number(side[1])],
         },
       };
+      openingCache = { key, geometry, surface: state.tibiaSurfaceSamples, cartilage: state.tibiaCartilageSamples, value };
+      return value;
     }
 
     function bridgeSlotLaneStats(openings) {
@@ -1428,7 +1498,7 @@
       return [Number(zA), Number(zP)];
     }
 
-    function buildDovetailSlotMesh(openings) {
+    function buildDovetailSlotMesh(openings, metricsOnly = false) {
       const o = openings || computeTunnelOpenings();
       if (!o || !Array.isArray(o.anterior) || !Array.isArray(o.posterior)) return null;
       const a = o.anterior;
@@ -1456,6 +1526,7 @@
       const posteriorTrimMm = 2.0;
       const halfPosterior = Math.max(3.0, Number(halfPosteriorRaw) - Number(posteriorTrimMm));
       const length = Math.max(8.0, Number(halfAnterior) + Number(halfPosterior));
+      if (metricsOnly) return { slot_length_mm: length, slot_depth_mm: depth };
       const lat = normalizeVec3(cross([0, 0, 1], long), [1, 0, 0]);
       const cxy = Array.isArray(laneStats && laneStats.center_xy) && laneStats.center_xy.length >= 2
         ? [Number(laneStats.center_xy[0]), Number(laneStats.center_xy[1])]
@@ -1611,32 +1682,16 @@
       return grp;
     }
 
+    function currentHandleDirection() {
+      return state.anchorHandleDir || state.lastBootstrap?.demo_handle_direction || [0,0,1];
+    }
     function anteriorAnchorGeometry(openings) {
       const o = openings || computeTunnelOpenings();
       if (!o || !Array.isArray(o.anterior) || o.anterior.length !== 3) return null;
       const antOpening = [Number(o.anterior[0]), Number(o.anterior[1]), Number(o.anterior[2])];
-      let dirOut = null;
-      const antStart = state.fixationStarts && Array.isArray(state.fixationStarts.anterior)
-        ? state.fixationStarts.anterior
-        : null;
-      if (Array.isArray(antStart) && antStart.length === 3) {
-        const vv = [
-          Number(antStart[0]) - antOpening[0],
-          Number(antStart[1]) - antOpening[1],
-          Number(antStart[2]) - antOpening[2],
-        ];
-        const vn = Math.hypot(vv[0], vv[1], vv[2]);
-        if (isFinite(vn) && vn > 1e-6) {
-          dirOut = [vv[0] / vn, vv[1] / vn, vv[2] / vn];
-        }
-      }
-      if (!dirOut) {
-        const refs = (o.refs && typeof o.refs === "object") ? o.refs : {};
-        const longXY = Array.isArray(refs.long_axis_xy) && refs.long_axis_xy.length >= 2
-          ? [Number(refs.long_axis_xy[0]), Number(refs.long_axis_xy[1]), 0]
-          : [0, 1, 0];
-        dirOut = normalizeVec3(longXY, [0, 1, 0]);
-      }
+      // The handle points OUT from the aperture, opposite the socket. A tunnel
+      // start lies below the aperture and must never double as this handle.
+      const dirOut = currentHandleDirection();
       const spec = anteriorAnchorSocketSpec();
       const socketDepth = Number(spec.depth_mm);
       const rodLen = 35.0;
@@ -1658,19 +1713,71 @@
       };
     }
 
+    // Vertical line/triangle parity at the socket tip. Use the uncut tibia,
+    // including when the visible layer is hidden. This checks the centre of
+    // the far end only, not containment of the full cylinder or bone strength.
+    function verticalTibiaHits(point, geometry) {
+      const pos = geometry?.attributes?.position?.array;
+      const idx = geometry?.index?.array;
+      if (!pos || !idx || idx.length < 3) return null;
+      const [x, y] = point;
+      const hits = [];
+      for (let i = 0; i + 2 < idx.length; i += 3) {
+        const a = 3 * idx[i], b = 3 * idx[i+1], c = 3 * idx[i+2];
+        if ((pos[a] < x && pos[b] < x && pos[c] < x) ||
+            (pos[a] > x && pos[b] > x && pos[c] > x) ||
+            (pos[a+1] < y && pos[b+1] < y && pos[c+1] < y) ||
+            (pos[a+1] > y && pos[b+1] > y && pos[c+1] > y)) continue;
+        const bx = pos[b]-pos[a], by = pos[b+1]-pos[a+1];
+        const cx = pos[c]-pos[a], cy = pos[c+1]-pos[a+1];
+        const det = bx*cy - by*cx;
+        if (Math.abs(det) < 1e-10) continue;
+        const u = ((x-pos[a])*cy - (y-pos[a+1])*cx) / det;
+        const v = ((y-pos[a+1])*bx - (x-pos[a])*by) / det;
+        if (u < -1e-8 || v < -1e-8 || u+v > 1+1e-8) continue;
+        const h = (1-u-v)*pos[a+2] + u*pos[b+2] + v*pos[c+2];
+        if (!hits.some(prev => Math.abs(prev-h) < 1e-5)) hits.push(h);
+      }
+      return hits;
+    }
+    function socketTipInTibia(point, geometry) {
+      const hits = verticalTibiaHits(point,geometry);
+      const z = point[2];
+      if (!hits || hits.length % 2 || hits.some(h=>Math.abs(h-z)<1e-5)) return null;
+      return hits.filter(h => h > z).length % 2 === 1;
+    }
+
     function updateAnteriorAnchorOverlay(openings) {
       if (!anchorSocketRoot) return;
       clearGroup(anchorSocketRoot);
+      const notice = document.getElementById("anchorNotice");
+      notice.hidden = true;
+      notice.textContent = "";
+      if (getTibiaBoneMesh() && openings?.refs && (!openings.refs.anterior_on_mesh || !openings.refs.posterior_on_mesh)) {
+        const which = !openings.refs.anterior_on_mesh && !openings.refs.posterior_on_mesh
+          ? "Both openings miss" : (!openings.refs.anterior_on_mesh ? "Anterior opening misses" : "Posterior opening misses");
+        notice.textContent = which + " the tibial surface. Check graft position and X/Y offsets.";
+        notice.hidden = false;
+      }
       if (viewerMode !== "fix") return;
       if (String(state.fixationTechnique || "").toLowerCase().startsWith("bone bridge")) return;
       if (!isMiniOpenAnchorAnteriorMode()) return;
       const geom = anteriorAnchorGeometry(openings || computeTunnelOpenings());
       if (!geom) return;
+      const tibia = getTibiaBoneMesh();
+      const inside = socketTipInTibia(geom.socketEnd, tibia?.userData?.baseBridgeGeom || tibia?.geometry);
+      const superior = geom.socketEnd[2] >= geom.opening[2];
+      if (notice.hidden && (superior || (tibia && inside !== true))) {
+        notice.textContent = superior ? "Socket points toward the joint. Move the orange handle above the opening."
+          : inside === false ? "Socket tip outside the tibial mesh. Adjust the angle or depth."
+          : "Cannot verify the socket tip against this surface.";
+        notice.hidden = false;
+      }
       const socket = buildTranslucentCylinder(
         geom.opening,
         geom.socketEnd,
         geom.socket_radius_mm,
-        0xf59e0b,
+        notice.hidden ? 0xf59e0b : 0xff4a44,
         0.36,
         1124
       );
@@ -1694,6 +1801,8 @@
     function applyTibiaBridgeCutout(built) {
       const tibia = getTibiaBoneMesh();
       if (!tibia || !tibia.geometry) return;
+      // Nothing to restore during normal tunnel/anchor movement.
+      if (!built && !state.lastBridgeCutKey) return;
       if (!tibia.userData) tibia.userData = {};
       if (!tibia.userData.baseBridgeGeom) {
         tibia.userData.baseBridgeGeom = tibia.geometry.clone();
@@ -1709,7 +1818,7 @@
         restore();
         return;
       }
-      const q = (v) => Math.round(Number(v) * 20.0) / 20.0;
+      const q = (v) => Number(v);
       const cutCenter = Array.isArray(built.cut_center_xyz_mm) ? built.cut_center_xyz_mm : [0, 0, 0];
       const cutPivot = Array.isArray(built.cut_pivot_xyz_mm) && built.cut_pivot_xyz_mm.length >= 3
         ? [Number(built.cut_pivot_xyz_mm[0]), Number(built.cut_pivot_xyz_mm[1]), Number(built.cut_pivot_xyz_mm[2])]
@@ -1822,8 +1931,8 @@
 
     function emitFixMetricsToParent(openings) {
       const o = openings || computeTunnelOpenings();
-      const ant = tunnelLengthAndAngle(state.fixationStarts.anterior, o ? o.anterior : null);
-      const post = tunnelLengthAndAngle(state.fixationStarts.posterior, o ? o.posterior : null);
+      const ant = tunnelLengthAndAngle(state.fixationStarts.anterior, o?.refs?.anterior_on_mesh ? o.anterior : null);
+      const post = tunnelLengthAndAngle(state.fixationStarts.posterior, o?.refs?.posterior_on_mesh ? o.posterior : null);
       const refs = (o && o.refs && typeof o.refs === "object") ? o.refs : {};
       const tub = Array.isArray(refs.tibial_tubercle_xyz_mm) ? refs.tibial_tubercle_xyz_mm : null;
       const jl = Number(refs.joint_line_z_mm);
@@ -1843,6 +1952,7 @@
         const dy = Number(s[1]) - Number(tub[1]);
         const ml = dx * Number(latAxis[0]) + dy * Number(latAxis[1]);
         if (!Number.isFinite(ml)) return "--";
+        if (!["left", "right"].includes(refs.knee_side)) return ml.toFixed(1) + " mm (local X)";
         const dir = ml >= 0 ? "lateral" : "medial";
         return `${Math.abs(ml).toFixed(1)} mm ${dir}`;
       };
@@ -1854,6 +1964,8 @@
         technique: String(state.fixationTechnique || "Soft tissue"),
         anterior_mode: String(state.anteriorFixationMode || "Transtibial tunnel"),
         anchor_implant_type: String(state.anteriorAnchorImplantType || "Interference screw"),
+        handle_angle_deg:Math.acos(Math.max(-1, Math.min(1,currentHandleDirection()[2])))*180/Math.PI,
+        handle_edited:!!state.anchorHandleDir,
         posterior_tibial_slope_deg: Number(refs.posterior_tibial_slope_deg),
         anterior: {
           length_mm: Number(ant.length_mm),
@@ -1872,21 +1984,17 @@
         bridge: null,
       };
       if (String(state.fixationTechnique || "").toLowerCase().startsWith("bone bridge")) {
-        const built = buildDovetailSlotMesh(o);
-        const lane = bridgeSlotLaneStats(o);
+        const built = buildDovetailSlotMesh(o, true);
         payload.bridge = built
           ? {
               slot_length_mm: Number(built.slot_length_mm),
               slot_depth_mm: Number(built.slot_depth_mm),
             }
-          : {
-              slot_length_mm: Number(lane && Number.isFinite(lane.length_mm) ? lane.length_mm : 28.0),
-              slot_depth_mm: Number(Math.max(1.0, Number(state.bridgeDepthMm || 7.0))),
-            };
+          : null;
       }
       try {
         if (window.parent && window.parent !== window) {
-          window.parent.postMessage({ type: "mat_v2_fix_metrics", payload }, "*");
+          window.parent.postMessage({ type: "mat_v2_fix_metrics", payload }, location.origin);
         }
       } catch (_e) {}
       const ipsi = Array.isArray(refs.ipsi_spine_xyz_mm) ? refs.ipsi_spine_xyz_mm : null;
@@ -1898,12 +2006,12 @@
         return Math.hypot(dx, dy, dz);
       };
       const openingPayload = {
-        anterior_distance_to_ipsi_spine_mm: Number(dSp(o ? o.anterior : null)),
-        posterior_distance_to_ipsi_spine_mm: Number(dSp(o ? o.posterior : null)),
+        anterior_distance_to_ipsi_spine_mm: Number(dSp(o?.refs?.anterior_on_mesh ? o.anterior : null)),
+        posterior_distance_to_ipsi_spine_mm: Number(dSp(o?.refs?.posterior_on_mesh ? o.posterior : null)),
       };
       try {
         if (window.parent && window.parent !== window) {
-          window.parent.postMessage({ type: "mat_v2_opening_metrics", payload: openingPayload }, "*");
+          window.parent.postMessage({ type: "mat_v2_opening_metrics", payload: openingPayload }, location.origin);
         }
       } catch (_e) {}
     }
@@ -1931,9 +2039,7 @@
       state.openingOffsetsMm.anteriorY = Number(next.anteriorY);
       state.openingOffsetsMm.posteriorX = Number(next.posteriorX);
       state.openingOffsetsMm.posteriorY = Number(next.posteriorY);
-      updateTunnelOpeningMarkers();
-      updateMovedTunnelMeshes();
-      emitFixMetricsToParent();
+      updateStartMarkers();
     }
 
     function applyFixTechniquePayload(payload) {
@@ -1990,11 +2096,18 @@
       const nextAnchorDiam = Number.isFinite(anchorDiamRaw)
         ? Math.max(1.5, Math.min(8.0, anchorDiamRaw))
         : Number(state.anteriorAnchorSocketDiameterMm || fallbackDiam || 4.75);
+      const diameter = (raw, prior) => {
+        const mm = Number(raw);
+        return Number.isFinite(mm) && mm > 0 ? mm : prior;
+      };
+      const antDia = diameter(payload.ant_tunnel_diameter_mm, state.fixationDiaMm.anterior);
+      const postDia = diameter(payload.post_tunnel_diameter_mm, state.fixationDiaMm.posterior);
       const nextShowFemur = toBool(showFemurRaw, state.showFemurBoneMask);
       const nextShowTibia = toBool(showTibiaRaw, state.showTibiaBoneMask);
       const nextShowContra = toBool(showContraRaw, state.showContralateralMeniscus);
       const eps = 1e-6;
       const unchanged =
+        state.fixationDiaMm.anterior === antDia && state.fixationDiaMm.posterior === postDia &&
         String(state.fixationTechnique || "") === String(tech) &&
         String(state.anteriorFixationMode || "") === String(nextAnteriorMode) &&
         String(state.anteriorAnchorImplantType || "") === String(nextAnteriorImplant) &&
@@ -2009,6 +2122,9 @@
         Math.abs(Number(state.bridgeAngleDeg || 0) - Number(nextAngleDeg)) <= eps &&
         Math.abs(Number(state.bridgeSiShiftMm || 0) - Number(nextSiShiftMm)) <= eps;
       if (unchanged) return;
+      state.fixationDiaMm = { anterior: antDia, posterior: postDia };
+      document.getElementById("fxTunnelDiaA").value = String(antDia);
+      document.getElementById("fxTunnelDiaP").value = String(postDia);
       state.fixationTechnique = tech;
       state.anteriorFixationMode = String(nextAnteriorMode);
       state.anteriorAnchorImplantType = String(nextAnteriorImplant);
@@ -2042,6 +2158,11 @@
       const nextShowFemur = toBool(payload.show_femur_bone, state.showFemurBoneMask);
       const nextShowTibia = toBool(payload.show_tibia_bone, state.showTibiaBoneMask);
       const nextShowContra = toBool(payload.show_contralateral_meniscus, state.showContralateralMeniscus);
+      const cartilage = toBool(payload.show_cartilage, state.showCartilage);
+      if (state.showCartilage !== cartilage) {
+        state.showCartilage = cartilage;
+        applyFixBoneMaskVisibility();
+      }
       if (
         Boolean(state.showFemurBoneMask) === Boolean(nextShowFemur) &&
         Boolean(state.showTibiaBoneMask) === Boolean(nextShowTibia) &&
@@ -2073,13 +2194,13 @@
       group.add(ring);
     }
 
-    function buildTunnelPreviewCylinder(p0, p1, colorHex) {
+    function buildTunnelPreviewCylinder(p0, p1, colorHex, diameterMm) {
       const a = new THREE.Vector3(Number(p0[0]), Number(p0[1]), Number(p0[2]));
       const b = new THREE.Vector3(Number(p1[0]), Number(p1[1]), Number(p1[2]));
       const dir = new THREE.Vector3().subVectors(b, a);
       const len = dir.length();
       if (!isFinite(len) || len <= 1e-6) return null;
-      const radius = 3.5; // 7 mm diameter
+      const radius = diameterMm * 0.5;
       const geom = new THREE.CylinderGeometry(radius, radius, len, 32, 1, false);
       const mat = new THREE.MeshStandardMaterial({
         color: colorHex,
@@ -2124,8 +2245,10 @@
     function updateMovedTunnelMeshes() {
       if (!tunnelPreviewRoot) return;
       const starts = state.fixationStarts || {};
-      const moved = state.movedStarts || {};
+      const o = computeTunnelOpenings();
       const key = JSON.stringify({
+        apertures: o && [o.anterior, o.posterior],
+        diameter: state.fixationDiaMm,
         mode: viewerMode,
         tech: state.fixationTechnique,
         antMode: state.anteriorFixationMode,
@@ -2144,8 +2267,6 @@
         pRoot: state.rootAnchors && state.rootAnchors.posterior,
         aS: starts.anterior,
         pS: starts.posterior,
-        aM: !!moved.anterior,
-        pM: !!moved.posterior,
       });
       if (key === state.lastTunnelVisualKey) return;
       state.lastTunnelVisualKey = key;
@@ -2153,14 +2274,12 @@
       if (viewerMode !== "fix") return;
       if (String(state.fixationTechnique || "").toLowerCase().startsWith("bone bridge")) return;
       const includeAnteriorTunnel = !isMiniOpenAnchorAnteriorMode();
-      const o = computeTunnelOpenings();
       if (!o) return;
       const add = (target, color) => {
-        if (!state.movedStarts[target]) return;
         const s = state.fixationStarts[target];
         const e = o[target];
         if (!Array.isArray(s) || s.length !== 3 || !Array.isArray(e) || e.length !== 3) return;
-        const c = buildTunnelPreviewCylinder(s, e, color);
+        const c = buildTunnelPreviewCylinder(s, e, color, state.fixationDiaMm[target]);
         if (c) tunnelPreviewRoot.add(c);
       };
       if (includeAnteriorTunnel) add("anterior", 0x4ade80);
@@ -2202,6 +2321,7 @@
     }
 
     function updateTunnelOpeningMarkers() {
+      invalidate();
       if (!rootOpeningRoot) return;
       const o = computeTunnelOpenings();
       if (!o) {
@@ -2221,7 +2341,7 @@
         antImplant: state.anteriorAnchorImplantType,
         antDepth: state.anteriorAnchorSocketDepthMm,
         antDiam: state.anteriorAnchorSocketDiameterMm,
-        aStart: state.fixationStarts && state.fixationStarts.anterior,
+        anchor: state.anchorHandleDir,
         d: Number(state.bridgeDepthMm || 0),
         l: Number(state.bridgeLengthAdjustMm || 0),
         lp: Number(state.bridgePosteriorLengthAdjustMm || 0),
@@ -2246,6 +2366,7 @@
     }
 
     function updateStartMarkers() {
+      invalidate();
       if (!markerRoot) return;
       clearGroup(markerRoot);
       if (viewerMode !== "fix") {
@@ -2267,7 +2388,7 @@
       const add = (xyz, color, name, labelText) => {
         const p = asVec3(xyz);
         if (!p) return;
-        const liftMm = 2.2;
+        const liftMm = 0; // Handle centre coincides with the actual end of the rod or tunnel.
         const px = Number(p[0]);
         const py = Number(p[1]);
         const pz = Number(p[2]) + liftMm;
@@ -2391,8 +2512,7 @@
       if (!canon) return false;
       state.rootAnchors.anterior = canon.anterior;
       state.rootAnchors.posterior = canon.posterior;
-      updateTunnelOpeningMarkers();
-      updateMovedTunnelMeshes();
+      updateStartMarkers();
       return true;
     }
 
@@ -2405,6 +2525,7 @@
     function setMarkerHover(obj) {
       const targetObj = obj && obj.userData && obj.userData.hoverProxy ? obj.userData.hoverProxy : obj;
       if (hoveredMarker === targetObj) return;
+      invalidate();
       const reset = (m) => {
         if (!m || !m.material) return;
         const mat = m.material;
@@ -2650,19 +2771,23 @@
       anchorSocketRoot = new THREE.Group();
       anchorSocketRoot.name = "anchor_socket_overlay";
       scene.add(anchorSocketRoot);
-      const amb = new THREE.AmbientLight(0x8899bb, 0.55);
+      const amb = new THREE.AmbientLight(0xdfe9ff, 1.15);
       scene.add(amb);
-      const dir = new THREE.DirectionalLight(0xffffff, 0.85);
+      const dir = new THREE.DirectionalLight(0xffffff, 1.88);
       dir.position.set(80, 120, 60);
       scene.add(dir);
-      const dir2 = new THREE.DirectionalLight(0xaaccff, 0.35);
+      const dir2 = new THREE.DirectionalLight(0xaaccff, 0.73);
       dir2.position.set(-60, -40, -80);
       scene.add(dir2);
       renderer.domElement.addEventListener("pointerdown", onViewportPointerDown);
       renderer.domElement.addEventListener("pointermove", onViewportPointerMove);
       renderer.domElement.addEventListener("pointerup", onViewportPointerUp);
       renderer.domElement.addEventListener("pointerleave", onViewportPointerUp);
+      renderer.domElement.addEventListener("pointercancel", onViewportPointerUp);
       window.addEventListener("resize", onResize);
+      new ResizeObserver(onResize).observe(host);
+      controls.addEventListener("change", invalidate);
+      renderer.domElement.addEventListener("webglcontextlost",()=>report("mat_v2_error"));
       animate();
     }
 
@@ -2697,6 +2822,7 @@
         return;
       }
       try {
+        renderer.render(scene, camera);
         const url = renderer.domElement.toDataURL("image/png");
         const a = document.createElement("a");
         a.href = url;
@@ -2753,15 +2879,14 @@
       if (!point3) return;
       const next = [Number(point3.x), Number(point3.y), Number(point3.z)];
       if (!isFinite(next[0]) || !isFinite(next[1]) || !isFinite(next[2])) return;
-      const prev = Array.isArray(state.fixationStarts.anterior) ? state.fixationStarts.anterior : null;
-      if (prev && prev.length === 3) {
-        const dx = Number(next[0]) - Number(prev[0]);
-        const dy = Number(next[1]) - Number(prev[1]);
-        const dz = Number(next[2]) - Number(prev[2]);
-        if ((dx * dx + dy * dy + dz * dz) <= 1e-6) return;
-      }
-      state.fixationStarts.anterior = next;
-      state.movedStarts.anterior = true;
+      const o = computeTunnelOpenings();
+      if (!o) return;
+      const dv = next.map((v, i) => v - o.anterior[i]);
+      if (Math.hypot(...dv) < 1e-5) return;
+      const dir = normalizeVec3(dv);
+      const prev = currentHandleDirection();
+      if (Math.hypot(...dir.map((v, i) => v - prev[i])) <= 1e-6) return;
+      state.anchorHandleDir = dir;
       refreshFixationText();
       updateStartMarkers();
       emitFixStartOverridesToParent({ force: true });
@@ -2788,40 +2913,21 @@
       state.dragMode = isFreeAnchorHandleDragTarget(target) ? "free_anchor" : "snap";
       if (controls) controls.enabled = false;
       if (state.dragMode === "free_anchor") {
-        const startPoint = markerHit.point instanceof THREE.Vector3
-          ? markerHit.point.clone()
-          : (Array.isArray(state.fixationStarts.anterior) && state.fixationStarts.anterior.length === 3)
-            ? new THREE.Vector3(
-                Number(state.fixationStarts.anterior[0]),
-                Number(state.fixationStarts.anterior[1]),
-                Number(state.fixationStarts.anterior[2])
-              )
-            : null;
-        if (startPoint && camera) {
-          const normal = new THREE.Vector3();
-          camera.getWorldDirection(normal);
-          if (normal.lengthSq() > 1e-8) {
-            state.dragPlane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal.normalize(), startPoint);
-          } else {
-            state.dragPlane = null;
-          }
-        } else {
-          state.dragPlane = null;
-        }
-        const planeHit = getPlaneHit(ev, state.dragPlane);
-        if (planeHit) applyFreeAnchorHandlePoint(planeHit);
+        // The enlarged hit sphere is not the centre of the marker. Preserve
+        // pick offset on a screen-facing plane so clicking never changes aim.
+        const rod = anteriorAnchorGeometry()?.rodEnd;
+        if (!rod || !camera) { onViewportPointerUp(); return; }
+        const center = new THREE.Vector3(...rod);
+        const normal = camera.getWorldDirection(new THREE.Vector3()).normalize();
+        state.dragPlane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, center);
+        const hit = getPlaneHit(ev, state.dragPlane);
+        if (!hit) { onViewportPointerUp(); return; }
+        state.dragGrabOffset = center.sub(hit);
         setStatus("Dragging anterior anchor handle in free space.", true);
       } else {
-        const p = getTibiaHit(ev);
-        if (p) {
-          await runSnapStartWithCandidate(
-            state.dragTarget,
-            [p.x, p.y, p.z],
-            { silentLog: true, live: true }
-          );
-        } else {
-          setStatus(`Dragging ${state.dragTarget}: move cursor over tibia.`, true);
-        }
+        // Clicking a marker alone must not snap to the near cortex through it.
+        state.dragOrigin = [ev.clientX,ev.clientY];
+        state.lastSnapTs = 0;
       }
     }
 
@@ -2829,13 +2935,17 @@
       const mh = getMarkerHit(ev);
       setMarkerHover(mh ? mh.object : null);
       if (!state.dragActive || !state.dragTarget) return;
+      if (state.dragOrigin) {
+        if (Math.hypot(ev.clientX-state.dragOrigin[0],ev.clientY-state.dragOrigin[1])<2) return;
+        state.dragOrigin=null;
+      }
       if (state.dragMode === "free_anchor") {
         const now = performance.now();
         if ((now - Number(state.lastFreeDragTs || 0)) < 16) return;
         const planeHit = getPlaneHit(ev, state.dragPlane);
         if (!planeHit) return;
         state.lastFreeDragTs = now;
-        applyFreeAnchorHandlePoint(planeHit);
+        applyFreeAnchorHandlePoint(planeHit.add(state.dragGrabOffset));
         return;
       }
       const now = performance.now();
@@ -2850,11 +2960,23 @@
       );
     }
 
-    function onViewportPointerUp() {
+    function onViewportPointerUp(ev) {
       if (!state.dragActive) return;
+      if (ev?.type === "pointerup") {
+        if (state.dragMode === "free_anchor") {
+          const last = getPlaneHit(ev,state.dragPlane);
+          if (last) applyFreeAnchorHandlePoint(last.add(state.dragGrabOffset));
+        } else if (!state.dragOrigin || Math.hypot(ev.clientX-state.dragOrigin[0],ev.clientY-state.dragOrigin[1])>=2) {
+          // Don't drop the final sample while a throttled move is in flight.
+          const last = getTibiaHit(ev);
+          if (last) void runSnapStartWithCandidate(state.dragTarget,[last.x,last.y,last.z],{silentLog:true});
+        }
+      }
+      state.dragOrigin=null;
       state.dragActive = false;
       state.dragMode = "snap";
       state.dragPlane = null;
+      state.dragGrabOffset = null;
       if (controls) controls.enabled = true;
       setStatus(`Drag ${state.dragTarget || "target"} complete.`, true);
       state.dragTarget = null;
@@ -2866,13 +2988,24 @@
       if (!host || !renderer || !camera) return;
       const w = host.clientWidth;
       const h = host.clientHeight;
+      if (!w || !h) return;
+      invalidate();
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     }
 
+    // Idle and hidden tabs do no GPU work. OrbitControls triggers changes
+    // while damping. Asynchronous scene and drag changes invalidate explicitly.
+    let dirty = true;
+    function invalidate() { dirty = true; }
+    for (const name of ["message","click","input","visibilitychange","pageshow"]) {
+      window.addEventListener(name, invalidate, true);
+    }
     function animate() {
       requestAnimationFrame(animate);
+      if (!dirty || document.hidden || !renderer?.domElement.clientWidth) return;
+      dirty = false;
       state.perf.frameCount += 1;
       const now = performance.now();
       if ((now - state.perf.lastFpsTs) >= 500) {
@@ -2914,6 +3047,7 @@
     }
 
     function applyBoneXrayMode() {
+      invalidate();
       const useXray = Boolean(state.xrayBones);
       for (const obj of boneActors) {
         if (!obj || !obj.material) continue;
@@ -2928,6 +3062,7 @@
     }
 
     function applyFixBoneMaskVisibility() {
+      invalidate();
       if (!meshRoot) return;
       const showFemur = Boolean(state.showFemurBoneMask);
       const showTibia = Boolean(state.showTibiaBoneMask);
@@ -2940,6 +3075,10 @@
         }
         if (nm === "tibia_bone" || nm === "tibia_bone_extension") {
           obj.visible = showTibia;
+          continue;
+        }
+        if (nm === "femur_cartilage" || nm === "tibia_cartilage") {
+          obj.visible = state.showCartilage;
           continue;
         }
         if (nm === "contralateral_meniscus_true") {
@@ -3018,7 +3157,7 @@
       const mat = new THREE.MeshStandardMaterial({
         color,
         emissive: color,
-        emissiveIntensity: 0.08,
+        emissiveIntensity: 0.13,
         metalness: 0.14,
         roughness: 0.48,
         transparent: opacity < 0.999,
@@ -3299,9 +3438,12 @@
       if (!box) return;
       const size = box.getSize(new THREE.Vector3());
       const center = box.getCenter(new THREE.Vector3());
-      const maxDim = Math.max(size.x, size.y, size.z, 50);
-      const dist = maxDim * 1.8;
-      camera.position.set(center.x + dist * 0.55, center.y + dist * 0.45, center.z + dist * 0.55);
+      const maxDim = Math.max(size.x, size.y, size.z, 40);
+      const wide = object === meshRoot && shouldFrameWholeAnatomy();
+      const dist = maxDim * (wide ? 1.42 : 1.62) / Math.min(1, Math.max(0.5, camera.aspect));
+      const sign = compartmentEl.value === "lateral" && wide ? -1 : 1;
+      const axis = new THREE.Vector3(0.55*sign,0.56,wide ? 0.40 : 0.78).normalize();
+      camera.position.copy(center).addScaledVector(axis,dist);
       controls.target.copy(center);
       controls.update();
     }
@@ -3320,11 +3462,7 @@
       if (!object) return null;
       const box = new THREE.Box3().setFromObject(object);
       if (!isFinite(box.min.x) || box.isEmpty()) return null;
-      if (shouldFrameWholeAnatomy()) {
-        box.expandByVector(new THREE.Vector3(8, 8, 8));
-        // Show more distal tibia by extending inferior framing in world Z.
-        box.min.z -= 22;
-      }
+
       return box;
     }
 
@@ -3459,8 +3597,8 @@
             const p1raw = [pts.data[ib * 3 + 0], pts.data[ib * 3 + 1], pts.data[ib * 3 + 2]];
             const isAnteriorSeg = (i / 2) % 2 === 0;
             const dia = isAnteriorSeg
-              ? Number(state.fixationDiaMm.anterior || 7.0)
-              : Number(state.fixationDiaMm.posterior || 7.0);
+              ? Number(state.fixationDiaMm.anterior || 6.0)
+              : Number(state.fixationDiaMm.posterior || 6.0);
             const tunnelRadius = Math.max(0.5, dia / 2.0);
             const v = [
               Number(p1raw[0]) - Number(p0[0]),
@@ -3555,7 +3693,7 @@
         obj = meshFromVerticesFaces(npz, c, op);
         if (obj) {
           obj.name = meshId;
-          if (meshId === "femur_bone" || meshId === "tibia_bone" || meshId === "tibia_bone_extension" || meshId === "femur_cartilage" || meshId === "tibia_cartilage") {
+          if (meshId === "femur_bone" || meshId === "tibia_bone" || meshId === "tibia_bone_extension") {
             boneActors.push(obj);
           }
           if (meshId === "tibia_bone") {
@@ -3580,6 +3718,7 @@
         if (name) {
           prev = meshRoot.children.find((x) => String((x && x.name) || "") === name) || null;
         }
+        invalidate();
         meshRoot.add(obj);
         if (prev) {
           meshRoot.remove(prev);
@@ -3634,6 +3773,9 @@
           state.lastBootstrap = data;
           const lm = data.landmarks || {};
           const fs = data.fixation_starts || {};
+          state.anchorHandleDir = null;
+          state.snapToken++;
+          state.snapBusy = false;
           if (Array.isArray(fs.anterior_start_xyz_mm) && fs.anterior_start_xyz_mm.length === 3) {
             state.fixationStarts.anterior = fs.anterior_start_xyz_mm;
           } else if (Array.isArray(lm.anterior_root_xyz_mm) && lm.anterior_root_xyz_mm.length === 3) {
@@ -3716,6 +3858,28 @@
       await doBootstrap();
     });
 
+    function report(type,extra={}) {
+      if (window.parent !== window) window.parent.postMessage({type,payload:{
+        compartment:compartmentEl.value, mode:viewerMode, ...extra
+      }},location.origin);
+    }
+    function applyDemoPlan({compartment,pose,edit}) {
+      if (!state.lastBootstrap || compartment !== compartmentEl.value) throw Error("Wrong study compartment");
+      const plan = window.makeDemoPreview(compartment,edit,pose);
+      const graft = meshFromArrays(plan.vertices,plan.faces,edit ? 0xb685fb : 0xff914a,0.95);
+      const line = lineFromArrays(plan.cl,0xffe1b0,2,0.97);
+      if (!graft || !line) throw Error("Invalid graft");
+      ["scaffold","scaffold_preview","centerline","centerline_preview"].forEach(removeByName);
+      graft.name = "scaffold";
+      line.name = "centerline";
+      meshRoot.add(graft);
+      if (document.getElementById("chkCL").checked) meshRoot.add(line);
+      else disposeObject3D(line);
+      state.lastOpeningVisualKey = state.lastTunnelVisualKey = state.lastBridgeCutKey = "";
+      if (!applyRootEndpointsFromResponse({root_endpoints_world_mm:plan.roots})) throw Error("Invalid endpoints");
+      invalidate();
+    }
+
     async function doLoadScene() {
       const data = state.lastBootstrap;
       if (!data || !data.meshes) {
@@ -3732,22 +3896,18 @@
         tibia_bone_extension: document.getElementById("chkTibia").checked,
         // Always fetch this mesh so toggling visibility later works immediately.
         contralateral_meniscus_true: true,
-        scaffold: document.getElementById("chkScaf").checked,
-        centerline: document.getElementById("chkCL").checked,
+        tibia_cartilage: true, femur_cartilage: true,
       };
       setStatus("Loading NPZ meshes…", true);
       try {
-        for (const m of data.meshes) {
-          const id = String(m.id || "");
-          if (id === "tibia_cartilage") {
-            await addMeshFromUrl("tibia_cartilage_samples", m.url);
-          }
-          if (!want[id]) continue;
-          await addMeshFromUrl(id, m.url);
-        }
+        const tasks = data.meshes.filter(m => want[m.id]);
+        await Promise.all(tasks.map(m => addMeshFromUrl(m.id, m.url)));
+        if (!getTibiaBoneMesh()) throw Error("Missing tibia.");
+        applyDemoPlan({pose:{},compartment:compartmentEl.value});
         if (state.pendingBridgePose) {
           const p = state.pendingBridgePose;
           state.pendingBridgePose = null;
+          state.lastBridgePoseKey = "";
           applyPoseBridgePayload(p);
         }
         // Bridge/tunnel payloads can arrive during mesh fetch; always force one fresh redraw now.
@@ -3849,9 +4009,19 @@
       schedulePreview();
     }
     window.addEventListener("message", (ev) => {
+      if (ev.source !== window.parent || ev.origin !== location.origin) return;
       const d = ev && ev.data;
       if (!d || typeof d !== "object") return;
       const t = String(d.type || "");
+      if (t === "mat_v2_plan_set") {
+        try {
+          applyDemoPlan(d.payload);
+          report("mat_v2_plan_applied",{revision:d.payload.revision, roots:[state.rootAnchors.anterior,state.rootAnchors.posterior]});
+        } catch (err) {
+          report("mat_v2_error",{reason:"Graft update failed"});
+        }
+        return;
+      }
       if (t === "mat_v2_eval_pose_set") {
         applyPoseBridgePayload(d.payload || {});
         return;
@@ -3864,12 +4034,16 @@
         applyEvalBoneVisibilityPayload(d.payload || {});
         return;
       }
+      if (t === "mat_v2_reset_starts") {
+        resetFixationStarts();
+        return;
+      }
       if (t === "mat_v2_fix_start_overrides_set") {
         applyFixStartOverridesPayload(d.payload || {});
         return;
       }
       if (t === "mat_v2_fix_start_overrides_request") {
-        emitFixStartOverridesToParent({ force: true });
+        report("mat_v2_starts_snapshot",{nonce:d.payload?.nonce,busy:state.snapBusy,starts:currentFixStartOverridesPayload()});
         return;
       }
       if (t === "mat_v2_fix_technique_set") {
@@ -3961,6 +4135,23 @@
       fitCameraToObject(getDefaultFocusObject() || meshRoot);
       setStatus("Camera reset.", true);
     });
+    function graftView(top) {
+      const graft = getPrimaryScaffoldObject();
+      if (!graft || !controls || !camera) return;
+      const box = new THREE.Box3().setFromObject(graft);
+      const center = box.getCenter(new THREE.Vector3());
+      const size = box.getSize(new THREE.Vector3());
+      const sign = compartmentEl.value === "lateral" ? -1 : 1;
+      // Near superior, anterior toward the bottom of the screen.
+      const axis = top ? new THREE.Vector3(0,0.032,1) : new THREE.Vector3(0.45*sign,0.68,0.69);
+      const dist = Math.max(size.x,size.y,size.z,40)*1.65/Math.min(1, Math.max(0.5,camera.aspect));
+      controls.target.copy(center);
+      camera.position.copy(center).addScaledVector(axis.normalize(),dist);
+      controls.update();
+      invalidate();
+    }
+    document.getElementById("btnGraft").addEventListener("click",()=>graftView(false));
+    document.getElementById("btnTop").addEventListener("click",()=>graftView(true));
     document.getElementById("btnToolPng").addEventListener("click", () => {
       saveViewportPng();
     });
@@ -4052,7 +4243,7 @@
         if (!opts.silentLog) appendLog("snap error", String(e));
         setStatus("Snap call failed", false);
       } finally {
-        state.snapBusy = false;
+        if (myToken === state.snapToken) state.snapBusy = false;
       }
     }
 
@@ -4080,8 +4271,8 @@
           anterior_mode: String(document.getElementById("fxMode").value || "Transtibial tunnel"),
           anterior_start_xyz_mm: state.fixationStarts.anterior,
           posterior_start_xyz_mm: state.fixationStarts.posterior,
-          ant_tunnel_diameter_mm: Number(document.getElementById("fxTunnelDiaA").value || 7.0),
-          post_tunnel_diameter_mm: Number(document.getElementById("fxTunnelDiaP").value || 7.0),
+          ant_tunnel_diameter_mm: Number(document.getElementById("fxTunnelDiaA").value || 6.0),
+          post_tunnel_diameter_mm: Number(document.getElementById("fxTunnelDiaP").value || 6.0),
           ant_tunnel_length_mm: Number(document.getElementById("fxTunnelLenA").value || 34.0),
           post_tunnel_length_mm: Number(document.getElementById("fxTunnelLenP").value || 34.0),
         },
@@ -4102,8 +4293,8 @@
         if (out.okHttp && out.data && out.data.ok) {
           const d = out.data.data || {};
           const fx = d.fixation_state || {};
-          const dmmA = Number(fx.ant_tunnel_diameter_mm || document.getElementById("fxTunnelDiaA").value || 7.0);
-          const dmmP = Number(fx.post_tunnel_diameter_mm || document.getElementById("fxTunnelDiaP").value || 7.0);
+          const dmmA = Number(fx.ant_tunnel_diameter_mm || document.getElementById("fxTunnelDiaA").value || 6.0);
+          const dmmP = Number(fx.post_tunnel_diameter_mm || document.getElementById("fxTunnelDiaP").value || 6.0);
           if (isFinite(dmmA) && dmmA > 0) state.fixationDiaMm.anterior = dmmA;
           if (isFinite(dmmP) && dmmP > 0) state.fixationDiaMm.posterior = dmmP;
           if (Array.isArray(fx.anterior_start_xyz_mm) && fx.anterior_start_xyz_mm.length === 3) {
@@ -4195,12 +4386,17 @@
     });
 
     window.addEventListener("message", (ev) => {
+      if (ev.source !== window.parent || ev.origin !== location.origin) return;
       const msg = ev && ev.data;
       if (!msg || typeof msg !== "object") return;
       if (String(msg.type || "") === "matv2_local_scene") {
         try {
           renderLocalScene(msg);
+          invalidate();
+          setRenderingOverlay(false);
+          report("mat_tab2_rendered");
         } catch (e) {
+          report("mat_tab2_render_error");
           appendLog("embedded local render error", String(e));
           setStatus("Embedded local render failed.", false);
         }
@@ -4228,11 +4424,13 @@
 
         setStatus(`Auto init (${modeQ || "preview"})…`, true);
         const bootOk = await doBootstrap();
-        if (!bootOk) return;
+        if (!bootOk) throw Error("Study failed to load");
         const loadOk = await doLoadScene();
-        if (!loadOk) return;
+        if (!loadOk) throw Error("Anatomy failed to load");
+        report("mat_v2_ready");
         setStatus("Auto init complete.", true);
       } catch (e) {
+        report("mat_v2_error");
         appendLog("auto init error", String(e));
         setStatus("Auto init failed.", false);
       } finally {

@@ -3,18 +3,15 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="description" content="MAT Planner interactive demo — the desktop planning workspace on a preloaded knee MRI study: graft evaluation, graft modification, and fixation." />
+  <meta name="description" content="Explore graft evaluation, editing and fixation on a preloaded knee model in the MAT Planner research demo." />
   <meta name="theme-color" content="#0B1321" />
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png" />
   <link rel="icon" type="image/png" sizes="48x48" href="assets/favicon-48.png" />
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
   <title>MAT Planner — Interactive Demo</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="assets/styles.css" />
-  <link rel="stylesheet" href="assets/demo-app.css?v=8" />
-  <link rel="stylesheet" href="assets/demo.css?v=8" />
+  <link rel="stylesheet" href="assets/styles.css?v=9" />
+  <link rel="stylesheet" href="assets/demo-app.css?v=9" />
+  <link rel="stylesheet" href="assets/demo.css?v=9" />
 </head>
 <body class="demo-body">
   <a class="skip-link" href="#main">Skip to content</a>
@@ -22,23 +19,13 @@
   <header class="site-header" id="site-header">
     <div class="header-inner">
       <a class="brand" href="index.html" aria-label="MAT Planner home">
-        <img class="brand-logo" src="assets/mat-planner-logo.png" width="1024" height="1024" alt="MAT Planner" decoding="async" />
+        <img class="brand-logo" src="assets/mat-planner-logo.png" width="1024" height="1024" alt="" decoding="async" />
+        <span>MAT Planner</span>
       </a>
       <nav id="primary-nav" class="nav-actions" aria-label="Primary">
         <a class="nav-link" href="index.html">Home</a>
-        <a class="nav-link" href="index.html#meniscus-transplantation">Meniscus Transplantation</a>
-        <a class="nav-link is-active" href="demo.html" aria-current="page">Demo</a>
-        <a class="nav-link" href="index.html#launch">Launch</a>
-        <details class="nav-dropdown">
-          <summary class="nav-dropdown-summary">Resources</summary>
-          <div class="nav-dropdown-panel">
-            <a href="index.html#meniscus-transplantation">Meniscus Transplantation</a>
-            <a href="index.html#download">Downloads</a>
-            <a href="demo/planning_report.pdf" download>Demo planning report (PDF)</a>
-            <a href="demo/study.json" download>Demo study summary (JSON)</a>
-          </div>
-        </details>
-        <a class="btn btn-primary nav-cta" href="index.html#download">Download</a>
+        <a class="nav-link" href="index.html#workflow">Planning workflow</a>
+        <a class="nav-link" href="index.html#meniscus-transplantation">Meniscal transplantation</a>
       </nav>
       <button type="button" class="nav-toggle" id="nav-toggle" aria-expanded="false" aria-controls="primary-nav" aria-label="Open menu">
         <span class="nav-toggle-bar" aria-hidden="true"></span>
@@ -51,98 +38,98 @@
   <main id="main" class="demo-main">
     <div class="demo-wrap">
 
-      <div class="demo-intro">
-        <h1>Planning workspace demo</h1>
-      </div>
-
-
-
-      <!-- ============ App shell (mirrors the desktop app) ============ -->
-      <section class="demo-app" aria-label="MAT Planner workspace demo">
+      <noscript>Enable JavaScript to view the interactive knee model.</noscript>
+      <section class="demo-app" aria-label="MAT Planner workspace">
         <div class="demo-titlebar">
-          <img src="assets/mat-planner-logo.png" alt="" width="30" height="30" decoding="async" />
-          <div>
-            <strong>MAT Planner</strong>
-            <span>Meniscal Allograft Transplant Planning Workspace</span>
+          <div class="case-header">
+            <h1 id="current-case">V16 · Left knee · Medial</h1>
+            <span class="demo-flag" title="Research demonstration only. Not validated for clinical use.">Research demo</span>
           </div>
-          <span class="demo-flag">Web demo</span>
+          <span id="plan-status" role="status" aria-live="polite" aria-atomic="true"></span>
+          <div class="plan-actions" role="group" aria-label="Demo controls">
+            <button type="button" class="app-btn app-btn-secondary" id="restore-plan" title="Restore a plan saved in this browser">Restore plan</button>
+            <button type="button" class="app-btn app-btn-secondary" id="reset-demo" title="Return to the starting case">Reset demo</button>
+            <button type="button" class="app-btn app-btn-secondary" id="focus-demo" aria-pressed="false" title="Toggle presentation view">Focus mode</button>
+          </div>
         </div>
 
         <div class="app-tabs" role="tablist" aria-label="Planning tabs">
-          <button class="app-tab is-active" id="tabbtn-eval" role="tab" aria-selected="true" data-tab="eval">Graft evaluation</button>
-          <button class="app-tab" id="tabbtn-mod" role="tab" aria-selected="false" data-tab="mod">Graft modification</button>
-          <button class="app-tab" id="tabbtn-fix" role="tab" aria-selected="false" data-tab="fix">Fixation</button>
+          <button class="app-tab is-active" id="tabbtn-eval" type="button" role="tab" aria-controls="tabroot-eval" aria-selected="true" data-tab="eval">Graft evaluation</button>
+          <button class="app-tab" id="tabbtn-mod" type="button" role="tab" aria-controls="tabroot-mod" aria-selected="false" data-tab="mod">Graft modification</button>
+          <button class="app-tab" id="tabbtn-fix" type="button" role="tab" aria-controls="tabroot-fix" aria-selected="false" data-tab="fix">Fixation</button>
         </div>
 
         <div class="app-tab-body" id="workspace" data-active-tab="eval">
 
           <!-- ================= TAB 1: Graft evaluation ================= -->
-          <div class="tab-root" id="tabroot-eval">
+          <div class="tab-root" id="tabroot-eval" role="tabpanel" aria-labelledby="tabbtn-eval">
             <div class="gao-layout mat-eval-layout">
               <div class="gao-panel gao-left mat-eval-panel mat-eval-panel-side">
                 <div class="g-field">
-                  <span class="g-label">Compartment</span>
+                  <label for="mat_eval_compartment" class="g-label">Compartment</label>
                   <select id="mat_eval_compartment" class="g-dropdown">
-                    <option value="medial" selected>medial</option>
-                    <option value="lateral">lateral</option>
+                    <option value="medial" selected>Medial</option>
+                    <option value="lateral">Lateral</option>
                   </select>
                 </div>
                 <label class="g-check" id="mat_eval_show_femur"><input type="checkbox" checked /><span>Show femur</span></label>
                 <label class="g-check" id="mat_eval_show_tibia"><input type="checkbox" checked /><span>Show tibia</span></label>
+                <label class="g-check" id="mat_eval_show_cartilage"><input type="checkbox" /><span>Show cartilage</span></label>
                 <label class="g-check" id="mat_eval_show_contralateral_meniscus"><input type="checkbox" /><span>Show lateral meniscus</span></label>
                 <details class="g-accordion" open>
-                  <summary>Tunnel entry point (X/Y)</summary>
+                  <summary>Tunnel entries · X/Y</summary>
                   <div class="g-acc-body">
-                    <div id='mat_eval_ant_entry_pad' class='mat-entry-pad'><div class='mat-entry-title'>Anterior tunnel entry point</div><div class='mat-entry-cross'><button type='button' data-wrap='mat_eval_ant_entry_y' data-delta='0.5' class='mat-pose-btn mat-entry-btn mat-entry-up' title='Y+'>↑</button><button type='button' data-wrap='mat_eval_ant_entry_x' data-delta='-0.5' class='mat-pose-btn mat-entry-btn mat-entry-left' title='X-'>←</button><div class='mat-entry-core'>X/Y</div><button type='button' data-wrap='mat_eval_ant_entry_x' data-delta='0.5' class='mat-pose-btn mat-entry-btn mat-entry-right' title='X+'>→</button><button type='button' data-wrap='mat_eval_ant_entry_y' data-delta='-0.5' class='mat-pose-btn mat-entry-btn mat-entry-down' title='Y-'>↓</button></div></div>
-                    <div id='mat_eval_post_entry_pad' class='mat-entry-pad'><div class='mat-entry-title'>Posterior tunnel entry point</div><div class='mat-entry-cross'><button type='button' data-wrap='mat_eval_post_entry_y' data-delta='0.5' class='mat-pose-btn mat-entry-btn mat-entry-up' title='Y+'>↑</button><button type='button' data-wrap='mat_eval_post_entry_x' data-delta='-0.5' class='mat-pose-btn mat-entry-btn mat-entry-left' title='X-'>←</button><div class='mat-entry-core'>X/Y</div><button type='button' data-wrap='mat_eval_post_entry_x' data-delta='0.5' class='mat-pose-btn mat-entry-btn mat-entry-right' title='X+'>→</button><button type='button' data-wrap='mat_eval_post_entry_y' data-delta='-0.5' class='mat-pose-btn mat-entry-btn mat-entry-down' title='Y-'>↓</button></div></div>
-                    <div id="mat_eval_ant_entry_x" class="mat-eval-hidden-slider"><input type="range" min="-12" max="12" step="0.1" value="-3.5" /></div>
-                    <div id="mat_eval_ant_entry_y" class="mat-eval-hidden-slider"><input type="range" min="-12" max="12" step="0.1" value="-2.0" /></div>
-                    <div id="mat_eval_post_entry_x" class="mat-eval-hidden-slider"><input type="range" min="-12" max="12" step="0.1" value="-4.5" /></div>
-                    <div id="mat_eval_post_entry_y" class="mat-eval-hidden-slider"><input type="range" min="-12" max="12" step="0.1" value="-0.5" /></div>
+                    <div id='mat_eval_ant_entry_pad' class='mat-entry-pad'><div class='mat-entry-title'>Anterior</div><div class='mat-entry-cross'><button type='button' data-wrap='mat_eval_ant_entry_y' data-delta='0.5' class='mat-pose-btn mat-entry-btn mat-entry-up' title='Y+' aria-label='Anterior entry Y +0.5 mm'>↑</button><button type='button' data-wrap='mat_eval_ant_entry_x' data-delta='-0.5' class='mat-pose-btn mat-entry-btn mat-entry-left' title='X-' aria-label='Anterior entry X -0.5 mm'>←</button><div class='mat-entry-core'>X/Y</div><button type='button' data-wrap='mat_eval_ant_entry_x' data-delta='0.5' class='mat-pose-btn mat-entry-btn mat-entry-right' title='X+' aria-label='Anterior entry X +0.5 mm'>→</button><button type='button' data-wrap='mat_eval_ant_entry_y' data-delta='-0.5' class='mat-pose-btn mat-entry-btn mat-entry-down' title='Y-' aria-label='Anterior entry Y -0.5 mm'>↓</button></div><output id="mat_eval_ant_readout" class="entry-readout" aria-label="Anterior X and Y offsets in millimeters">0 / 0</output></div>
+                    <div id='mat_eval_post_entry_pad' class='mat-entry-pad'><div class='mat-entry-title'>Posterior</div><div class='mat-entry-cross'><button type='button' data-wrap='mat_eval_post_entry_y' data-delta='0.5' class='mat-pose-btn mat-entry-btn mat-entry-up' title='Y+' aria-label='Posterior entry Y +0.5 mm'>↑</button><button type='button' data-wrap='mat_eval_post_entry_x' data-delta='-0.5' class='mat-pose-btn mat-entry-btn mat-entry-left' title='X-' aria-label='Posterior entry X -0.5 mm'>←</button><div class='mat-entry-core'>X/Y</div><button type='button' data-wrap='mat_eval_post_entry_x' data-delta='0.5' class='mat-pose-btn mat-entry-btn mat-entry-right' title='X+' aria-label='Posterior entry X +0.5 mm'>→</button><button type='button' data-wrap='mat_eval_post_entry_y' data-delta='-0.5' class='mat-pose-btn mat-entry-btn mat-entry-down' title='Y-' aria-label='Posterior entry Y -0.5 mm'>↓</button></div><output id="mat_eval_post_readout" class="entry-readout" aria-label="Posterior X and Y offsets in millimeters">0 / 0</output></div>
+                    <div id="mat_eval_ant_entry_x" class="mat-eval-hidden-slider"><input type="range" min="-12" max="12" step="0.1" value="0" /></div>
+                    <div id="mat_eval_ant_entry_y" class="mat-eval-hidden-slider"><input type="range" min="-12" max="12" step="0.1" value="0" /></div>
+                    <div id="mat_eval_post_entry_x" class="mat-eval-hidden-slider"><input type="range" min="-12" max="12" step="0.1" value="0" /></div>
+                    <div id="mat_eval_post_entry_y" class="mat-eval-hidden-slider"><input type="range" min="-12" max="12" step="0.1" value="0" /></div>
+                    <p class="g-md g-md-dim entry-step">0.5 mm per step · +X right · +Y anterior</p>
                   </div>
                 </details>
-                <div class='mat-entry-dist-wrap'><div class='mat-entry-dist-head'>Distance from ipsilateral spine:</div><div class='mat-entry-dist-row'>Anterior tunnel entry point - <strong id='mat_eval_ant_spine_dist'>--</strong></div><div class='mat-entry-dist-row'>Posterior tunnel entry point - <strong id='mat_eval_post_spine_dist'>--</strong></div></div>
-                <p class="g-md" id="mat_eval_status">Loaded <span class="mono">run_20260412_173639_231786_dd7082e4</span> · left knee.</p>
+                <div class='mat-entry-dist-wrap'><div class='mat-entry-dist-head'>Estimated distance to ipsilateral spine</div><div class='mat-entry-dist-row'>Anterior <strong id='mat_eval_ant_spine_dist'>--</strong></div><div class='mat-entry-dist-row'>Posterior <strong id='mat_eval_post_spine_dist'>--</strong></div></div>
+                <p class="g-md" id="mat_eval_status">Landmarks and distances are estimates.</p>
               </div>
 
               <div class="gao-panel gao-center eval-center mat-eval-panel mat-eval-panel-main">
-                <h3 class="g-h3">3D Meniscus Workspace</h3>
-                <div class="mat-eval-viewer-wrap">
+                <div class="g-center-head">
+                  <h3 class="g-h3">3D workspace</h3>
                   <div id="mat_eval_lock_pose_state" class="mat-eval-hidden-slider"><input type="checkbox" checked /></div>
-                  <button type="button" class="app-btn app-btn-primary" id="mat_eval_lock_pose_btn">Unlock templated meniscus position</button>
-                  <div id="mat_eval_v2_iframe_host">
-                    <iframe id="frame-eval" title="Viewer V2 — evaluation"
-                      src="demo/v2/viewer.html?sv=8&api=&run_id=run_20260412_173639_231786_dd7082e4&mode=eval&scene_token=lockrev-0&embedded=1"
-                      style="width:100%;height:78vh;border:1px solid #2e6fb8;border-radius:12px;background:#0b1220;box-shadow:0 10px 24px rgba(0,0,0,0.42);"></iframe>
-                  </div>
+                  <button type="button" class="app-btn app-btn-primary" id="mat_eval_lock_pose_btn">Unlock meniscus position</button>
+                </div>
+                <div id="mat_eval_v2_iframe_host">
+                  <div class="viewer-loading is-hidden" id="loading-eval" role="status">Loading knee model…</div>
+                  <iframe id="frame-eval" title="3D graft evaluation"
+                    data-src="demo/v2/viewer.html?sv=9&amp;api=&amp;run_id=run_20260412_173639_231786_dd7082e4&amp;mode=eval&amp;scene_token=lockrev-0&amp;embedded=1"></iframe>
                 </div>
               </div>
 
               <div class="gao-panel gao-right mat-eval-panel mat-eval-panel-side">
                 <h3 class="g-h3">Meniscus position</h3>
-                <div id='mat_eval_pose_pad' class='mat-eval-pose-pad'><div class='mat-eval-pose-head'>Manual pose controls</div><div class='mat-eval-depth-row'><button type='button' data-wrap='mat_eval_si_shift' data-delta='-0.5' title='Inferior' class='mat-pose-btn mat-depth-btn'>−</button><span class='mat-depth-label'>Superior/inferior</span><button type='button' data-wrap='mat_eval_si_shift' data-delta='0.5' title='Superior' class='mat-pose-btn mat-depth-btn'>+</button></div><div class='mat-eval-pose-cross'><div class='mat-pose-node mat-pose-up'><button type='button' data-wrap='mat_eval_ap_shift' data-delta='-0.5' title='Posterior' class='mat-pose-btn'>↑</button><span class='mat-pose-lbl'>P</span></div><div class='mat-pose-node mat-pose-left'><button type='button' data-wrap='mat_eval_ml_shift' data-delta='-0.5' title='Medial' class='mat-pose-btn'>←</button><span class='mat-pose-lbl'>M</span></div><div class='mat-pose-cartoon' aria-hidden='true'><svg viewBox='0 0 160 140' role='img'><defs><linearGradient id='matPoseCStroke' x1='0%' y1='0%' x2='100%' y2='100%'><stop offset='0%' stop-color='#d9ecff'/><stop offset='55%' stop-color='#a9cbeb'/><stop offset='100%' stop-color='#6da2d2'/></linearGradient><filter id='matPoseShadow' x='-30%' y='-30%' width='180%' height='180%'><feDropShadow dx='0' dy='1.8' stdDeviation='1.8' flood-color='rgba(3,10,24,0.45)'/></filter></defs><path d='M122,24 C89,9 49,18 31,48 C15,76 24,107 52,121 C77,134 106,126 125,104' fill='none' stroke='url(#matPoseCStroke)' stroke-width='24' stroke-linecap='round' stroke-linejoin='round' filter='url(#matPoseShadow)'/></svg></div><div class='mat-pose-node mat-pose-right'><button type='button' data-wrap='mat_eval_ml_shift' data-delta='0.5' title='Lateral' class='mat-pose-btn'>→</button><span class='mat-pose-lbl'>L</span></div><div class='mat-pose-node mat-pose-down'><button type='button' data-wrap='mat_eval_ap_shift' data-delta='0.5' title='Anterior' class='mat-pose-btn'>↓</button><span class='mat-pose-lbl'>A</span></div></div><div class='mat-eval-rot-row'><span>Rotation X</span><button type='button' data-wrap='mat_eval_rot_x' data-delta='-0.5' class='mat-pose-btn mat-rot-btn'>−</button><button type='button' data-wrap='mat_eval_rot_x' data-delta='0.5' class='mat-pose-btn mat-rot-btn'>+</button></div><div class='mat-eval-rot-row'><span>Rotation Y</span><button type='button' data-wrap='mat_eval_rot_y' data-delta='-0.5' class='mat-pose-btn mat-rot-btn'>−</button><button type='button' data-wrap='mat_eval_rot_y' data-delta='0.5' class='mat-pose-btn mat-rot-btn'>+</button></div><div class='mat-eval-rot-row'><span>Rotation Z</span><button type='button' data-wrap='mat_eval_rot_z' data-delta='-0.5' class='mat-pose-btn mat-rot-btn'>−</button><button type='button' data-wrap='mat_eval_rot_z' data-delta='0.5' class='mat-pose-btn mat-rot-btn'>+</button></div></div>
-                <div id="mat_eval_ap_shift" class="mat-eval-hidden-slider"><input type="range" min="-12" max="12" step="0.1" value="-4.5" /></div>
-                <div id="mat_eval_ml_shift" class="mat-eval-hidden-slider"><input type="range" min="-12" max="12" step="0.1" value="0" /></div>
-                <div id="mat_eval_si_shift" class="mat-eval-hidden-slider"><input type="range" min="-8" max="8" step="0.1" value="1.5" /></div>
-                <div id="mat_eval_rot_x" class="mat-eval-hidden-slider"><input type="range" min="-30" max="30" step="0.25" value="-2" /></div>
-                <div id="mat_eval_rot_y" class="mat-eval-hidden-slider"><input type="range" min="-30" max="30" step="0.25" value="-6.5" /></div>
-                <div id="mat_eval_rot_z" class="mat-eval-hidden-slider"><input type="range" min="-30" max="30" step="0.25" value="10" /></div>
+                <div id='mat_eval_pose_pad' class='mat-eval-pose-pad'><div class='mat-eval-pose-head'>Steps of 0.5 mm or 0.5°</div><div class='mat-eval-depth-row'><button type='button' data-wrap='mat_eval_si_shift' data-delta='-0.5' title='Inferior' class='mat-pose-btn mat-depth-btn' aria-label='Inferior 0.5 mm'>−</button><span class='mat-depth-label'>Superior/inferior</span><button type='button' data-wrap='mat_eval_si_shift' data-delta='0.5' title='Superior' class='mat-pose-btn mat-depth-btn' aria-label='Superior 0.5 mm'>+</button></div><div class='mat-eval-pose-cross'><div class='mat-pose-node mat-pose-up'><button type='button' data-wrap='mat_eval_ap_shift' data-delta='-0.5' title='Posterior' class='mat-pose-btn' aria-label='Posterior 0.5 mm'>↑</button><span class='mat-pose-lbl'>P</span></div><div class='mat-pose-node mat-pose-left'><button type='button' data-wrap='mat_eval_ml_shift' data-delta='0.5' title='Medial' class='mat-pose-btn' aria-label='Medial 0.5 mm'>←</button><span class='mat-pose-lbl'>M</span></div><div class='mat-pose-cartoon' aria-hidden='true'><svg viewBox='0 0 160 140' role='img'><defs><linearGradient id='matPoseCStroke' x1='0%' y1='0%' x2='100%' y2='100%'><stop offset='0%' stop-color='#d9ecff'/><stop offset='55%' stop-color='#a9cbeb'/><stop offset='100%' stop-color='#6da2d2'/></linearGradient><filter id='matPoseShadow' x='-30%' y='-30%' width='180%' height='180%'><feDropShadow dx='0' dy='1.8' stdDeviation='1.8' flood-color='rgba(3,10,24,0.45)'/></filter></defs><path d='M122,24 C89,9 49,18 31,48 C15,76 24,107 52,121 C77,134 106,126 125,104' fill='none' stroke='url(#matPoseCStroke)' stroke-width='24' stroke-linecap='round' stroke-linejoin='round' filter='url(#matPoseShadow)'/></svg></div><div class='mat-pose-node mat-pose-right'><button type='button' data-wrap='mat_eval_ml_shift' data-delta='-0.5' title='Lateral' class='mat-pose-btn' aria-label='Lateral 0.5 mm'>→</button><span class='mat-pose-lbl'>L</span></div><div class='mat-pose-node mat-pose-down'><button type='button' data-wrap='mat_eval_ap_shift' data-delta='0.5' title='Anterior' class='mat-pose-btn' aria-label='Anterior 0.5 mm'>↓</button><span class='mat-pose-lbl'>A</span></div></div><div class='mat-eval-rot-row'><span>Rotation X</span><button type='button' data-wrap='mat_eval_rot_x' data-delta='-0.5' class='mat-pose-btn mat-rot-btn' title='Rotate about X -0.5°' aria-label='Rotate about X -0.5°'>−</button><button type='button' data-wrap='mat_eval_rot_x' data-delta='0.5' class='mat-pose-btn mat-rot-btn' title='Rotate about X +0.5°' aria-label='Rotate about X +0.5°'>+</button></div><div class='mat-eval-rot-row'><span>Rotation Y</span><button type='button' data-wrap='mat_eval_rot_y' data-delta='-0.5' class='mat-pose-btn mat-rot-btn' title='Rotate about Y -0.5°' aria-label='Rotate about Y -0.5°'>−</button><button type='button' data-wrap='mat_eval_rot_y' data-delta='0.5' class='mat-pose-btn mat-rot-btn' title='Rotate about Y +0.5°' aria-label='Rotate about Y +0.5°'>+</button></div><div class='mat-eval-rot-row'><span>Rotation Z</span><button type='button' data-wrap='mat_eval_rot_z' data-delta='-0.5' class='mat-pose-btn mat-rot-btn' title='Rotate about Z -0.5°' aria-label='Rotate about Z -0.5°'>−</button><button type='button' data-wrap='mat_eval_rot_z' data-delta='0.5' class='mat-pose-btn mat-rot-btn' title='Rotate about Z +0.5°' aria-label='Rotate about Z +0.5°'>+</button></div></div>
+                <output id="pose-values" aria-label="Current position and rotation"></output>
+                <div id="mat_eval_ap_shift" class="mat-eval-hidden-slider"><input type="range" min="-8" max="8" step="0.1" value="0" /></div>
+                <div id="mat_eval_ml_shift" class="mat-eval-hidden-slider"><input type="range" min="-8" max="8" step="0.1" value="0" /></div>
+                <div id="mat_eval_si_shift" class="mat-eval-hidden-slider"><input type="range" min="-8" max="8" step="0.1" value="0" /></div>
+                <div id="mat_eval_rot_x" class="mat-eval-hidden-slider"><input type="range" min="-30" max="30" step="0.25" value="0" /></div>
+                <div id="mat_eval_rot_y" class="mat-eval-hidden-slider"><input type="range" min="-30" max="30" step="0.25" value="0" /></div>
+                <div id="mat_eval_rot_z" class="mat-eval-hidden-slider"><input type="range" min="-30" max="30" step="0.25" value="0" /></div>
                 <p class="g-md g-md-dim" id="mat_eval_pose_lock_note">Meniscus position locked</p>
               </div>
             </div>
           </div>
 
           <!-- ================= TAB 2: Graft modification (editor only, like the app) ================= -->
-          <div class="tab-root is-hidden" id="tabroot-mod">
+          <div class="tab-root is-hidden" id="tabroot-mod" role="tabpanel" aria-labelledby="tabbtn-mod">
             <div class="tab2-editor-wrap">
-              <div class="viewer-loading is-hidden" id="loading-mod">Loading graft editor…</div>
-              <iframe id="editor-frame" title="Graft modification editor" data-src="demo/tab2_editor_dark.html"
-                style="width:100%;height:86vh;border:0;border-radius:12px;background:#0b1220;"></iframe>
+              <div class="viewer-loading is-hidden" id="loading-mod" role="status">Loading graft editor…</div>
+              <iframe id="editor-frame" title="Graft modification editor" data-src="demo/tab2_editor_dark.html?v=9"></iframe>
             </div>
           </div>
 
           <!-- ================= TAB 3: Fixation ================= -->
-          <div class="tab-root is-hidden" id="tabroot-fix">
+          <div class="tab-root is-hidden" id="tabroot-fix" role="tabpanel" aria-labelledby="tabbtn-fix">
             <div class="gao-layout mat-eval-layout">
               <div class="gao-panel gao-left mat-eval-panel mat-eval-panel-side">
                 <h3 class="g-h3">Technique</h3>
@@ -151,33 +138,34 @@
                 <button type="button" class="app-btn app-btn-secondary" id="mat_fix_bone_bridge_btn">Bone bridge</button>
                 <label class="g-check" id="mat_fix_show_femur"><input type="checkbox" checked /><span>Show femur</span></label>
                 <label class="g-check" id="mat_fix_show_tibia"><input type="checkbox" checked /><span>Show tibia</span></label>
+                <label class="g-check" id="mat_fix_show_cartilage"><input type="checkbox" /><span>Show cartilage</span></label>
                 <label class="g-check" id="mat_fix_show_contralateral_meniscus"><input type="checkbox" /><span>Show lateral meniscus</span></label>
-                <button type="button" class="app-btn app-btn-secondary" id="mat_fix_reset_drag_btn">Reset dragged start points</button>
+                <button type="button" class="app-btn app-btn-secondary" id="mat_fix_reset_drag_btn">Reset starts and anchor</button>
                 <details class="g-accordion" open>
-                  <summary>Tunnel entry point (X/Y)</summary>
+                  <summary>Tunnel entries · X/Y</summary>
                   <div class="g-acc-body">
-                    <div id='mat_fix_ant_entry_pad' class='mat-entry-pad'><div class='mat-entry-title'>Anterior tunnel entry point</div><div class='mat-entry-cross'><button type='button' data-wrap='mat_fix_ant_entry_y' data-delta='0.5' class='mat-pose-btn mat-entry-btn mat-entry-up' title='Y+'>↑</button><button type='button' data-wrap='mat_fix_ant_entry_x' data-delta='-0.5' class='mat-pose-btn mat-entry-btn mat-entry-left' title='X-'>←</button><div class='mat-entry-core'>X/Y</div><button type='button' data-wrap='mat_fix_ant_entry_x' data-delta='0.5' class='mat-pose-btn mat-entry-btn mat-entry-right' title='X+'>→</button><button type='button' data-wrap='mat_fix_ant_entry_y' data-delta='-0.5' class='mat-pose-btn mat-entry-btn mat-entry-down' title='Y-'>↓</button></div></div>
-                    <div id='mat_fix_post_entry_pad' class='mat-entry-pad'><div class='mat-entry-title'>Posterior tunnel entry point</div><div class='mat-entry-cross'><button type='button' data-wrap='mat_fix_post_entry_y' data-delta='0.5' class='mat-pose-btn mat-entry-btn mat-entry-up' title='Y+'>↑</button><button type='button' data-wrap='mat_fix_post_entry_x' data-delta='-0.5' class='mat-pose-btn mat-entry-btn mat-entry-left' title='X-'>←</button><div class='mat-entry-core'>X/Y</div><button type='button' data-wrap='mat_fix_post_entry_x' data-delta='0.5' class='mat-pose-btn mat-entry-btn mat-entry-right' title='X+'>→</button><button type='button' data-wrap='mat_fix_post_entry_y' data-delta='-0.5' class='mat-pose-btn mat-entry-btn mat-entry-down' title='Y-'>↓</button></div></div>
-                    <div id="mat_fix_ant_entry_x" class="mat-eval-hidden-slider"><input type="range" min="-12" max="12" step="0.1" value="-3.5" /></div>
-                    <div id="mat_fix_ant_entry_y" class="mat-eval-hidden-slider"><input type="range" min="-12" max="12" step="0.1" value="-2.0" /></div>
-                    <div id="mat_fix_post_entry_x" class="mat-eval-hidden-slider"><input type="range" min="-12" max="12" step="0.1" value="-4.5" /></div>
-                    <div id="mat_fix_post_entry_y" class="mat-eval-hidden-slider"><input type="range" min="-12" max="12" step="0.1" value="-0.5" /></div>
+                    <div id='mat_fix_ant_entry_pad' class='mat-entry-pad'><div class='mat-entry-title'>Anterior</div><div class='mat-entry-cross'><button type='button' data-wrap='mat_fix_ant_entry_y' data-delta='0.5' class='mat-pose-btn mat-entry-btn mat-entry-up' title='Y+' aria-label='Anterior entry Y +0.5 mm'>↑</button><button type='button' data-wrap='mat_fix_ant_entry_x' data-delta='-0.5' class='mat-pose-btn mat-entry-btn mat-entry-left' title='X-' aria-label='Anterior entry X -0.5 mm'>←</button><div class='mat-entry-core'>X/Y</div><button type='button' data-wrap='mat_fix_ant_entry_x' data-delta='0.5' class='mat-pose-btn mat-entry-btn mat-entry-right' title='X+' aria-label='Anterior entry X +0.5 mm'>→</button><button type='button' data-wrap='mat_fix_ant_entry_y' data-delta='-0.5' class='mat-pose-btn mat-entry-btn mat-entry-down' title='Y-' aria-label='Anterior entry Y -0.5 mm'>↓</button></div><output id="mat_fix_ant_readout" class="entry-readout" aria-label="Anterior X and Y offsets in millimeters">0 / 0</output></div>
+                    <div id='mat_fix_post_entry_pad' class='mat-entry-pad'><div class='mat-entry-title'>Posterior</div><div class='mat-entry-cross'><button type='button' data-wrap='mat_fix_post_entry_y' data-delta='0.5' class='mat-pose-btn mat-entry-btn mat-entry-up' title='Y+' aria-label='Posterior entry Y +0.5 mm'>↑</button><button type='button' data-wrap='mat_fix_post_entry_x' data-delta='-0.5' class='mat-pose-btn mat-entry-btn mat-entry-left' title='X-' aria-label='Posterior entry X -0.5 mm'>←</button><div class='mat-entry-core'>X/Y</div><button type='button' data-wrap='mat_fix_post_entry_x' data-delta='0.5' class='mat-pose-btn mat-entry-btn mat-entry-right' title='X+' aria-label='Posterior entry X +0.5 mm'>→</button><button type='button' data-wrap='mat_fix_post_entry_y' data-delta='-0.5' class='mat-pose-btn mat-entry-btn mat-entry-down' title='Y-' aria-label='Posterior entry Y -0.5 mm'>↓</button></div><output id="mat_fix_post_readout" class="entry-readout" aria-label="Posterior X and Y offsets in millimeters">0 / 0</output></div>
+                    <div id="mat_fix_ant_entry_x" class="mat-eval-hidden-slider"><input type="range" min="-12" max="12" step="0.1" value="0" /></div>
+                    <div id="mat_fix_ant_entry_y" class="mat-eval-hidden-slider"><input type="range" min="-12" max="12" step="0.1" value="0" /></div>
+                    <div id="mat_fix_post_entry_x" class="mat-eval-hidden-slider"><input type="range" min="-12" max="12" step="0.1" value="0" /></div>
+                    <div id="mat_fix_post_entry_y" class="mat-eval-hidden-slider"><input type="range" min="-12" max="12" step="0.1" value="0" /></div>
+                    <p class="g-md g-md-dim entry-step">0.5 mm per step · +X right · +Y anterior</p>
                   </div>
                 </details>
-                <p class="g-md g-md-dim">Drag workflow: click <span class="mono">A start</span> or <span class="mono">P start</span>, move over the tibial surface to pin in real time, then click/release to place the start point.</p>
-                <p class="g-md" id="mat_fix_status">Fixation session restored from saved study.</p>
+                <p class="g-md g-md-dim">Drag a tunnel start on the tibia. In anchor mode, drag the orange handle to change the socket angle.</p>
+                <p class="g-md" id="mat_fix_status">Landmarks and measurements are estimates.</p>
               </div>
 
               <div class="gao-panel gao-center eval-center mat-eval-panel mat-eval-panel-main">
                 <div class="g-center-head">
-                  <h3 class="g-h3">3D Meniscus Workspace</h3>
-                  <button type="button" class="app-btn app-btn-secondary" id="mat_fix_save_session_btn">Save session progress</button>
+                  <h3 class="g-h3">3D workspace</h3>
+                  <button type="button" class="app-btn app-btn-secondary" id="mat_fix_save_session_btn" title="Save both compartments, including locked shape edits, in this browser">Save plan</button>
                 </div>
                 <div id="mat_fix_v2_iframe_host">
-                  <div class="viewer-loading is-hidden" id="loading-fix">Starting Viewer V2 (fixation)…</div>
-                  <iframe id="frame-fix" title="Viewer V2 — fixation"
-                    data-src="demo/v2/viewer.html?sv=8&api=&run_id=run_20260412_173639_231786_dd7082e4&mode=fix&scene_token=lockrev-0&embedded=1"
-                    style="width:100%;height:78vh;border:1px solid #2e6fb8;border-radius:12px;background:#0b1220;box-shadow:0 10px 24px rgba(0,0,0,0.42);"></iframe>
+                  <div class="viewer-loading is-hidden" id="loading-fix" role="status">Loading fixation view…</div>
+                  <iframe id="frame-fix" title="3D fixation preview"
+                    data-src="demo/v2/viewer.html?sv=9&amp;api=&amp;run_id=run_20260412_173639_231786_dd7082e4&amp;mode=fix&amp;scene_token=lockrev-0&amp;embedded=1"></iframe>
                 </div>
               </div>
 
@@ -204,13 +192,15 @@
                     </div>
                     <div class="mat-fix-anchor-indent mat-fix-socket-panel">
                       <h3 class="g-h3">Anterior socket</h3>
+                      <p class="g-md" id="handle-angle"></p>
+                      <p class="g-md g-md-dim">Illustrative direction. Only the socket tip is checked.</p>
                       <div class="g-slider" id="mat_fix_anchor_socket_len">
-                        <div class="g-slider-head"><span>Socket length (mm)</span><input class="g-num" type="number" min="4" max="30" step="0.5" value="20" /></div>
-                        <input type="range" min="4" max="30" step="0.5" value="20" />
+                        <div class="g-slider-head"><span>Socket length (mm)</span><input aria-label="Socket length (mm)" class="g-num" type="number" min="4" max="30" step="0.5" value="20" /></div>
+                        <input aria-label="Socket length (mm)" type="range" min="4" max="30" step="0.5" value="20" />
                       </div>
                       <div class="g-slider" id="mat_fix_anchor_socket_diam">
-                        <div class="g-slider-head"><span>Socket diameter (mm)</span><input class="g-num" type="number" min="1.5" max="8" step="0.1" value="2.6" /></div>
-                        <input type="range" min="1.5" max="8" step="0.1" value="2.6" />
+                        <div class="g-slider-head"><span>Socket diameter (mm)</span><input aria-label="Socket diameter (mm)" class="g-num" type="number" min="1.5" max="8" step="0.05" value="2.6" /></div>
+                        <input aria-label="Socket diameter (mm)" type="range" min="1.5" max="8" step="0.05" value="2.6" />
                       </div>
                     </div>
                   </div>
@@ -219,50 +209,40 @@
                 <div id="fix-bridge-group" class="is-hidden">
                   <h3 class="g-h3">Bone bridge slot options</h3>
                   <div class="g-slider" id="mat_fix_bridge_length">
-                    <div class="g-slider-head"><span>Anterior slot end adjust (mm)</span><input class="g-num" type="number" min="-20" max="20" step="0.5" value="0" /></div>
-                    <input type="range" min="-20" max="20" step="0.5" value="0" />
+                    <div class="g-slider-head"><span>Anterior slot end adjust (mm)</span><input aria-label="Anterior slot end adjust (mm)" class="g-num" type="number" min="-20" max="20" step="0.5" value="0" /></div>
+                    <input aria-label="Anterior slot end adjust (mm)" type="range" min="-20" max="20" step="0.5" value="0" />
                   </div>
                   <div class="g-slider" id="mat_fix_bridge_length_post">
-                    <div class="g-slider-head"><span>Posterior slot end adjust (mm)</span><input class="g-num" type="number" min="-20" max="20" step="0.5" value="0" /></div>
-                    <input type="range" min="-20" max="20" step="0.5" value="0" />
+                    <div class="g-slider-head"><span>Posterior slot end adjust (mm)</span><input aria-label="Posterior slot end adjust (mm)" class="g-num" type="number" min="-20" max="20" step="0.5" value="0" /></div>
+                    <input aria-label="Posterior slot end adjust (mm)" type="range" min="-20" max="20" step="0.5" value="0" />
                   </div>
                   <div class="g-slider" id="mat_fix_bridge_angle">
-                    <div class="g-slider-head"><span>Slot angle adjust (deg)</span><input class="g-num" type="number" min="-30" max="30" step="0.5" value="0" /></div>
-                    <input type="range" min="-30" max="30" step="0.5" value="0" />
+                    <div class="g-slider-head"><span>Slot angle adjust (deg)</span><input aria-label="Slot angle adjust (deg)" class="g-num" type="number" min="-30" max="30" step="0.5" value="0" /></div>
+                    <input aria-label="Slot angle adjust (deg)" type="range" min="-30" max="30" step="0.5" value="0" />
                   </div>
                   <div class="g-slider" id="mat_fix_bridge_si_shift">
-                    <div class="g-slider-head"><span>Slot center SI shift (mm)</span><input class="g-num" type="number" min="-12" max="12" step="0.2" value="0" /></div>
-                    <input type="range" min="-12" max="12" step="0.2" value="0" />
+                    <div class="g-slider-head"><span>Slot center SI shift (mm)</span><input aria-label="Slot center SI shift (mm)" class="g-num" type="number" min="-12" max="12" step="0.2" value="0" /></div>
+                    <input aria-label="Slot center SI shift (mm)" type="range" min="-12" max="12" step="0.2" value="0" />
                   </div>
                   <div class="g-slider" id="mat_fix_bridge_depth">
-                    <div class="g-slider-head"><span>Slot depth (mm)</span><input class="g-num" type="number" min="1" max="12" step="0.2" value="7" /></div>
-                    <input type="range" min="1" max="12" step="0.2" value="7" />
+                    <div class="g-slider-head"><span>Slot depth (mm)</span><input aria-label="Slot depth (mm)" class="g-num" type="number" min="1" max="12" step="0.2" value="7" /></div>
+                    <input aria-label="Slot depth (mm)" type="range" min="1" max="12" step="0.2" value="7" />
                   </div>
                 </div>
 
-                <div class='mat-fix-metrics-wrap'><div id='mat_fix_tunnel_metrics'><div id='mat_fix_ant_tunnel_metrics' class='mat-fix-metric-card' style='display:none;'><div class='mat-fix-metric-head'>Anterior tunnel</div><div class='mat-fix-metric-row'><span>Tunnel length</span><strong id='mat_fix_ant_len'>--</strong></div><div class='mat-fix-metric-row'><span>Tunnel angle</span><strong id='mat_fix_ant_ang'>--</strong></div><div class='mat-fix-metric-subhead'>Anterior tunnel start point:</div><div class='mat-fix-metric-row'><span>Distance from tibial tubercle (medial / lateral)</span><strong id='mat_fix_ant_tt'>--</strong></div><div class='mat-fix-metric-row'><span>Distance from joint line</span><strong id='mat_fix_ant_jl'>--</strong></div></div><div class='mat-fix-metric-card'><div class='mat-fix-metric-head'>Posterior tunnel</div><div class='mat-fix-metric-row'><span>Tunnel length</span><strong id='mat_fix_post_len'>--</strong></div><div class='mat-fix-metric-row'><span>Tunnel angle</span><strong id='mat_fix_post_ang'>--</strong></div><div class='mat-fix-metric-subhead'>Posterior tunnel start point:</div><div class='mat-fix-metric-row'><span>Distance from tibial tubercle (medial / lateral)</span><strong id='mat_fix_post_tt'>--</strong></div><div class='mat-fix-metric-row'><span>Distance from joint line</span><strong id='mat_fix_post_jl'>--</strong></div></div><div class='mat-fix-metric-card'><div class='mat-fix-metric-head'>Posterior tibial slope</div><div class='mat-fix-metric-row'><span>Circle method</span><strong id='mat_fix_pts_deg'>--</strong></div></div></div><div id='mat_fix_bridge_metrics' style='display:none;'><div class='mat-fix-metric-card'><div class='mat-fix-metric-head'>Bone Bridge Slot</div><div class='mat-fix-metric-row'><span>Templated slot length</span><strong id='mat_fix_bridge_len'>--</strong></div><div class='mat-fix-metric-row'><span>Slot depth</span><strong id='mat_fix_bridge_depth_val'>--</strong></div><div class='mat-fix-metric-row'><span>Posterior tibial slope</span><strong id='mat_fix_pts_deg_bridge'>--</strong></div></div></div></div>
+                <div class='mat-fix-metrics-wrap'>
+                  <p class="g-md g-md-dim">Geometry estimates only. SI = superior–inferior.</p>
+                  <div id='mat_fix_tunnel_metrics'><div id='mat_fix_ant_tunnel_metrics' class='mat-fix-metric-card' style='display:none;'><div class='mat-fix-metric-head'>Anterior tunnel</div><div class='mat-fix-metric-row'><span>Tunnel length</span><strong id='mat_fix_ant_len'>--</strong></div><div class='mat-fix-metric-row'><span>Angle from SI axis</span><strong id='mat_fix_ant_ang'>--</strong></div><div class='mat-fix-metric-subhead'>Anterior start · estimated landmarks</div><div class='mat-fix-metric-row'><span>ML from tibial tubercle</span><strong id='mat_fix_ant_tt'>--</strong></div><div class='mat-fix-metric-row'><span>From cartilage plane</span><strong id='mat_fix_ant_jl'>--</strong></div></div><div class='mat-fix-metric-card'><div class='mat-fix-metric-head'>Posterior tunnel</div><div class='mat-fix-metric-row'><span>Tunnel length</span><strong id='mat_fix_post_len'>--</strong></div><div class='mat-fix-metric-row'><span>Angle from SI axis</span><strong id='mat_fix_post_ang'>--</strong></div><div class='mat-fix-metric-subhead'>Posterior start · estimated landmarks</div><div class='mat-fix-metric-row'><span>ML from tibial tubercle</span><strong id='mat_fix_post_tt'>--</strong></div><div class='mat-fix-metric-row'><span>From cartilage plane</span><strong id='mat_fix_post_jl'>--</strong></div></div><div class='mat-fix-metric-card'><div class='mat-fix-metric-head'>Posterior tibial slope</div><div class='mat-fix-metric-row'><span>Surface estimate (unsigned)</span><strong id='mat_fix_pts_deg'>--</strong></div></div></div><div id='mat_fix_bridge_metrics' style='display:none;'><div class='mat-fix-metric-card'><div class='mat-fix-metric-head'>Bone Bridge Slot</div><div class='mat-fix-metric-row'><span>Templated slot length</span><strong id='mat_fix_bridge_len'>--</strong></div><div class='mat-fix-metric-row'><span>Slot depth</span><strong id='mat_fix_bridge_depth_val'>--</strong></div><div class='mat-fix-metric-row'><span>Tibial slope · surface estimate (unsigned)</span><strong id='mat_fix_pts_deg_bridge'>--</strong></div></div></div></div>
               </div>
             </div>
           </div>
         </div>
       </section>
-
-
-
-
     </div>
   </main>
 
-  <footer class="site-footer">
-    <div class="footer-inner">
-      <p>
-        Built for local execution. No cloud upload required for MRI data.
-        <a href="https://mat-planner.org">mat-planner.org</a>
-      </p>
-    </div>
-  </footer>
-
-  <script src="assets/app.js" defer></script>
-  <script src="assets/demo.js?v=8" defer></script>
+  <script src="assets/app.js?v=9" defer></script>
+  <script src="demo/grafts.js?v=9" defer></script>
+  <script src="assets/demo.js?v=9" defer></script>
 </body>
 </html>

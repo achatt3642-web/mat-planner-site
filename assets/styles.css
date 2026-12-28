@@ -17,10 +17,10 @@
   --border: rgba(77, 204, 255, 0.22);
   --border-subtle: rgba(255, 255, 255, 0.08);
   --radius: 2px;
-  --font-sans: "Montserrat", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-sans: "Montserrat", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   --font-display: "Montserrat", var(--font-sans);
   --max: 960px;
-  --header-h: 72px;
+  --header-h: 60px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -39,6 +39,7 @@
 
 html {
   scroll-behavior: smooth;
+  scroll-padding-top: calc(var(--header-h) + 16px);
   color-scheme: dark;
 }
 
@@ -117,6 +118,15 @@ a:hover {
   flex-shrink: 0;
 }
 
+.brand span {
+  color: var(--text);
+  font-size: 17px;
+  line-height: 1.2;
+  margin-left: 9px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
 .brand:hover .brand-logo {
   filter: drop-shadow(0 0 12px var(--accent-glow));
 }
@@ -193,78 +203,8 @@ a:hover {
   background: transparent;
 }
 
-.nav-dropdown {
-  position: relative;
-}
-
-.nav-dropdown-summary {
-  list-style: none;
-  cursor: pointer;
-  color: rgba(255, 255, 255, 0.85);
-  font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  padding: 10px 14px;
-  border-radius: var(--radius);
-}
-
-.nav-dropdown-summary::-webkit-details-marker {
-  display: none;
-}
-
-.nav-dropdown-summary::after {
-  content: "";
-  display: inline-block;
-  width: 0;
-  height: 0;
-  margin-left: 6px;
-  vertical-align: middle;
-  border-left: 4px solid transparent;
-  border-right: 4px solid transparent;
-  border-top: 5px solid currentColor;
-  opacity: 0.65;
-}
-
-.nav-dropdown[open] .nav-dropdown-summary {
-  color: var(--accent);
-}
-
-.nav-dropdown-summary:hover {
-  color: var(--accent);
-}
-
-.nav-dropdown-panel {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  min-width: 220px;
-  padding: 8px 0;
-  margin-top: 4px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(77, 204, 255, 0.08);
-  z-index: 120;
-}
-
-.nav-dropdown-panel a {
-  display: block;
-  padding: 10px 18px;
-  font-size: 13px;
-  font-weight: 500;
-  text-transform: none;
-  letter-spacing: 0;
-  color: var(--text-soft);
-  text-decoration: none;
-}
-
-.nav-dropdown-panel a:hover {
-  color: var(--accent);
-  background: var(--accent-muted);
-}
-
-.nav-cta {
+.btn.nav-cta {
+  padding: 9px 16px;
   margin-left: 8px;
 }
 
@@ -332,6 +272,21 @@ a:hover {
   padding: 8px 0 8px;
   max-width: 640px;
   margin: 0 auto;
+}
+
+.hero-eyebrow {
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  margin: 0 0 12px;
+}
+
+.hero-note {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 20px 0 0;
 }
 
 #hero-title {
@@ -451,13 +406,13 @@ a:hover {
   font-style: italic;
 }
 
-.download-grid {
+.workflow-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
   gap: 20px;
 }
 
-.download-card {
+.workflow-card {
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -468,18 +423,12 @@ a:hover {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.download-card:hover {
+.workflow-card:hover {
   border-color: rgba(77, 204, 255, 0.45);
   box-shadow: 0 0 24px rgba(0, 210, 255, 0.08);
 }
 
-.download-card.featured {
-  border-color: rgba(77, 204, 255, 0.5);
-  background: linear-gradient(165deg, var(--bg-softer) 0%, var(--bg-elevated) 100%);
-  box-shadow: 0 0 32px rgba(77, 204, 255, 0.1);
-}
-
-.download-card h3 {
+.workflow-card h3 {
   font-family: var(--font-display);
   font-size: 1.2rem;
   font-weight: 700;
@@ -487,7 +436,7 @@ a:hover {
   margin: 0;
 }
 
-.download-card p {
+.workflow-card p {
   margin: 0;
   font-size: 14px;
   color: var(--muted);
@@ -507,109 +456,6 @@ a:hover {
   color: var(--accent-bright);
   border: 1px solid var(--border);
   width: fit-content;
-}
-
-.launch-block {
-  background: var(--bg-soft);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius);
-  padding: 24px;
-}
-
-.launch-block h3 {
-  font-family: var(--font-display);
-  font-size: 1.1rem;
-  font-weight: 700;
-  color: var(--text);
-  margin: 0 0 10px;
-}
-
-.code-block {
-  position: relative;
-  margin: 0 0 20px;
-}
-
-.code-block:last-child {
-  margin-bottom: 0;
-}
-
-.code-block label {
-  display: block;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  color: var(--muted);
-  margin-bottom: 6px;
-}
-
-.code {
-  font-family: ui-monospace, "Cascadia Code", "Source Code Pro", Menlo, monospace;
-  font-size: 13px;
-  line-height: 1.55;
-  background: #070b12;
-  color: #e8f4ff;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  padding: 14px 72px 14px 14px;
-  overflow-x: auto;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.copy-btn {
-  position: absolute;
-  right: 8px;
-  bottom: 8px;
-  padding: 8px 12px;
-  font-size: 10px;
-  font-weight: 700;
-  font-family: var(--font-sans);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--muted);
-  background: rgba(77, 204, 255, 0.08);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  cursor: pointer;
-}
-
-.copy-btn:hover {
-  color: var(--accent-bright);
-  background: rgba(77, 204, 255, 0.15);
-}
-
-.copy-btn:focus-visible {
-  outline: 2px solid var(--accent-bright);
-  outline-offset: 2px;
-}
-
-.copy-btn.copied {
-  color: var(--accent-bright);
-  border-color: rgba(77, 204, 255, 0.55);
-}
-
-.notice {
-  margin-top: 40px;
-  padding: 18px 22px;
-  background: var(--bg-soft);
-  border: 1px solid var(--border-subtle);
-  border-left: 4px solid var(--accent);
-  border-radius: var(--radius);
-  font-size: 14px;
-  color: var(--text-soft);
-  box-shadow: 0 0 20px rgba(77, 204, 255, 0.06);
-}
-
-.notice strong {
-  display: block;
-  font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--text);
-  margin-bottom: 6px;
 }
 
 .site-footer {
@@ -668,25 +514,7 @@ a:hover {
     border-bottom: 1px solid var(--border-subtle);
   }
 
-  .nav-dropdown {
-    border-bottom: 1px solid var(--border-subtle);
-  }
-
-  .nav-dropdown-summary {
-    padding: 12px 0;
-    width: 100%;
-  }
-
-  .nav-dropdown-panel {
-    position: static;
-    border: none;
-    box-shadow: none;
-    padding: 0 0 8px 12px;
-    margin-top: 0;
-    background: transparent;
-  }
-
-  .nav-cta {
+  .btn.nav-cta {
     margin-left: 0;
     margin-top: 8px;
     text-align: center;

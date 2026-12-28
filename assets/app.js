@@ -38,30 +38,25 @@
     });
   }
 
-  document.querySelectorAll("a.download-stub").forEach(function (a) {
-    a.addEventListener("click", function (e) {
-      e.preventDefault();
-    });
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && toggle && header && header.classList.contains("is-open")) {
+      toggle.click();
+      toggle.focus();
+    }
   });
 
-  document.querySelectorAll(".copy-btn[data-copy-target]").forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      var id = btn.getAttribute("data-copy-target");
-      var el = id && document.getElementById(id);
-      if (!el) return;
-      var text = el.textContent || "";
-      function done() {
-        btn.classList.add("copied");
-        var prev = btn.textContent;
-        btn.textContent = "Copied";
-        setTimeout(function () {
-          btn.classList.remove("copied");
-          btn.textContent = prev;
-        }, 1600);
-      }
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text.trim()).then(done).catch(function () {});
-      }
-    });
+  var tabs = document.querySelector(".app-tabs");
+  if (tabs) tabs.addEventListener("keydown", function (event) {
+    var items = Array.from(tabs.querySelectorAll("[role=tab]"));
+    var i = items.indexOf(event.target);
+    if (i < 0 || event.altKey || event.metaKey || event.ctrlKey) return;
+    if (event.key === "ArrowRight") i = (i + 1) % items.length;
+    else if (event.key === "ArrowLeft") i = (i + items.length - 1) % items.length;
+    else if (event.key === "Home") i = 0;
+    else if (event.key === "End") i = items.length - 1;
+    else return;
+    event.preventDefault();
+    items[i].focus();
+    items[i].click();
   });
 })();
